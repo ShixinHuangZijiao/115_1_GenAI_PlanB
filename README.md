@@ -23,3 +23,9 @@ python -m venv .venv
 
 ## 雲端基礎版
 https://shixin-plan-b-agent.streamlit.app/ 已於 2026-12-29 建置，公開及可搜尋；Python 3.14.11、套件安裝成功。尚未執行真實 API；管理者需在 Secrets 設定 OPENAI_API_KEY、OPENAI_MODEL、SMOKE_TEST_TOKEN。測試碼不公開，每次服務啟動全域只允許一次測試請求，測完移除測試金鑰。此限制不是跨重啟持久額度。
+
+## 資料工具開發（2026-12-29）
+
+已建置 `data/real/`、`data/demo/`、`tools.py`，三區各 5 家餐廳與 3 處休閒景點、43 個停車場、216 筆天氣預報快照。來源與限制見 [data/SOURCES.md](data/SOURCES.md)。這不是即時搜尋全網，真實資料與測試資料分開；部分價格及營業時間未知。
+
+執行 `python -B -m unittest -v test_tools`：15/15 PASS，無 OpenAI API 呼叫。測試只涵蓋資料工具，不代表 SPEC 全部 Agent 驗收已通過。使用者另回報 Streamlit 首次真實 API 測試成功，尚未由助理獨立確認。

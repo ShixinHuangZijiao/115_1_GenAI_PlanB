@@ -1,0 +1,38 @@
+[
+  {
+    "id": "P1",
+    "district": "文山區",
+    "name": "模擬停車場 P1",
+    "address": "合成資料",
+    "opening_hours": "24小時",
+    "rate_rule": {
+      "hourly": 40,
+      "unit_minutes": 60,
+      "billing_basis": "模擬",
+      "original": "模擬"
+    },
+    "source_url": null,
+    "source_ids": [
+      "DEMO:P1"
+    ],
+    "checked_at": "2026-12-29"
+  },
+  {
+    "id": "P2",
+    "district": "文山區",
+    "name": "模擬停車場 P2",
+    "address": "合成資料",
+    "opening_hours": "24小時",
+    "rate_rule": {
+      "hourly": 20,
+      "unit_minutes": 60,
+      "billing_basis": "模擬",
+      "original": "模擬"
+    },
+    "source_url": null,
+    "source_ids": [
+      "DEMO:P2"
+    ],
+    "checked_at": "2026-12-29"
+  }
+]

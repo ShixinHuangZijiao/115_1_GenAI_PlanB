@@ -1,0 +1,449 @@
+[
+  {
+    "id": "Z-R01",
+    "district": "中正區",
+    "name": "吉野家館前店",
+    "category": "餐飲",
+    "address": "臺北市中正區館前路59號",
+    "indoor": true,
+    "opening_hours": "每日05:00–翌日04:00",
+    "price_min": 259,
+    "price_max": 259,
+    "source_url": "https://yoshinoya.com.tw/stores/",
+    "source_ids": [
+      "Z-R01"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://yoshinoya.com.tw/charcoal-grilled-beef-donburi/",
+    "price_basis": "炭香牛燒肉＋牛皿定食公告價；品項供應需確認"
+  },
+  {
+    "id": "Z-R02",
+    "district": "中正區",
+    "name": "吉野家忠孝東路店",
+    "category": "餐飲",
+    "address": "臺北市中正區忠孝東路一段174號",
+    "indoor": true,
+    "opening_hours": "每日10:00–22:00",
+    "price_min": 259,
+    "price_max": 259,
+    "source_url": "https://yoshinoya.com.tw/stores/",
+    "source_ids": [
+      "Z-R02"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://yoshinoya.com.tw/charcoal-grilled-beef-donburi/",
+    "price_basis": "炭香牛燒肉＋牛皿定食公告價；品項供應需確認"
+  },
+  {
+    "id": "W-R01",
+    "district": "文山區",
+    "name": "吉野家景美店",
+    "category": "餐飲",
+    "address": "臺北市文山區景文街99號",
+    "indoor": true,
+    "opening_hours": "一10:00–22:00；二10:00–翌日04:00；三至六05:00–翌日04:00；日05:00–22:00",
+    "price_min": 259,
+    "price_max": 259,
+    "source_url": "https://yoshinoya.com.tw/stores/",
+    "source_ids": [
+      "W-R01"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://yoshinoya.com.tw/charcoal-grilled-beef-donburi/",
+    "price_basis": "炭香牛燒肉＋牛皿定食公告價；品項供應需確認"
+  },
+  {
+    "id": "X-R01",
+    "district": "新店區",
+    "name": "吉野家新店店",
+    "category": "餐飲",
+    "address": "新北市新店區中正路126號",
+    "indoor": true,
+    "opening_hours": "六至三05:00–22:00；四09:00–22:00；五09:00–翌日04:00",
+    "price_min": 259,
+    "price_max": 259,
+    "source_url": "https://yoshinoya.com.tw/stores/",
+    "source_ids": [
+      "X-R01"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://yoshinoya.com.tw/charcoal-grilled-beef-donburi/",
+    "price_basis": "炭香牛燒肉＋牛皿定食公告價；品項供應需確認"
+  },
+  {
+    "id": "Z-R03",
+    "district": "中正區",
+    "name": "錢都汀州店",
+    "category": "餐飲",
+    "address": "臺北市中正區汀州路二段100號",
+    "indoor": true,
+    "opening_hours": "每日11:00–翌日02:00；最後收客01:00",
+    "price_min": 379,
+    "price_max": 379,
+    "source_url": "https://www.chientu.com.tw/page/store/show.aspx?lang=TW&num=6",
+    "source_ids": [
+      "Z-R03"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://www.chientu.com.tw/page/news/show.aspx?lang=TW&num=1561&page=1",
+    "price_basis": "薑母鴨鍋公告價；品項供應需確認"
+  },
+  {
+    "id": "W-R02",
+    "district": "文山區",
+    "name": "錢都木柵木新店",
+    "category": "餐飲",
+    "address": "臺北市文山區木新路三段60號",
+    "indoor": true,
+    "opening_hours": "一至四11:00–翌日01:00；五至日11:00–翌日02:00；收客提前1小時",
+    "price_min": 379,
+    "price_max": 379,
+    "source_url": "https://www.chientu.com.tw/page/store/show.aspx?lang=TW&num=63",
+    "source_ids": [
+      "W-R02"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://www.chientu.com.tw/page/news/show.aspx?lang=TW&num=1561&page=1",
+    "price_basis": "薑母鴨鍋公告價；品項供應需確認"
+  },
+  {
+    "id": "X-R02",
+    "district": "新店區",
+    "name": "錢都新店民權店",
+    "category": "餐飲",
+    "address": "新北市新店區民權路38號",
+    "indoor": true,
+    "opening_hours": "每日11:00–翌日03:00；最後收客02:00",
+    "price_min": 379,
+    "price_max": 379,
+    "source_url": "https://www.chientu.com.tw/page/store/show.aspx?lang=TW&num=11",
+    "source_ids": [
+      "X-R02"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://www.chientu.com.tw/page/news/show.aspx?lang=TW&num=1561&page=1",
+    "price_basis": "薑母鴨鍋公告價；品項供應需確認"
+  },
+  {
+    "id": "Z-R04",
+    "district": "中正區",
+    "name": "水牛城",
+    "category": "餐飲",
+    "address": "臺北市中正區杭州南路二段94號",
+    "indoor": true,
+    "opening_hours": "一至三17:30–21:30；四11:30–14:00、17:30–21:30；五11:30–14:30、17:30–22:00；六11:30–15:00、17:15–22:00；日11:30–15:00、17:15–21:30；最後接客提前50分鐘",
+    "price_min": 210,
+    "price_max": 210,
+    "source_url": "https://buffalo-tw.com/menu/",
+    "source_ids": [
+      "Z-R04"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://buffalo-tw.com/menu/",
+    "price_basis": "雙重乳酪牛肉漢堡含薯條；不收服務費"
+  },
+  {
+    "id": "Z-R05",
+    "district": "中正區",
+    "name": "墨賞古亭店",
+    "category": "餐飲",
+    "address": "臺北市中正區南昌路二段103號2樓",
+    "indoor": true,
+    "opening_hours": "11:30–15:00、17:30–22:30；最後點餐14:00、21:00",
+    "price_min": null,
+    "price_max": null,
+    "source_url": "https://www.mosun2.com.tw/",
+    "source_ids": [
+      "Z-R05"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": null,
+    "price_basis": null
+  },
+  {
+    "id": "W-R03",
+    "district": "文山區",
+    "name": "六宴食堂",
+    "category": "餐飲",
+    "address": "臺北市文山區興隆路四段68-3號",
+    "indoor": true,
+    "opening_hours": "一至五11:00–14:30、17:00–20:30；六日11:00–15:00、16:30–20:30",
+    "price_min": 155,
+    "price_max": 155,
+    "source_url": "https://6orientalsavor.com/",
+    "source_ids": [
+      "W-R03"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://6orientalsavor.com/",
+    "price_basis": "鰹香醬油拉麵單點"
+  },
+  {
+    "id": "W-R04",
+    "district": "文山區",
+    "name": "12MINI台北興隆店",
+    "category": "餐飲",
+    "address": "臺北市文山區興隆路三段61號",
+    "indoor": true,
+    "opening_hours": "11:00–22:00",
+    "price_min": null,
+    "price_max": null,
+    "source_url": "https://www.12mini.com.tw/store.php",
+    "source_ids": [
+      "W-R04"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": null,
+    "price_basis": null
+  },
+  {
+    "id": "W-R05",
+    "district": "文山區",
+    "name": "石二鍋台北興隆店",
+    "category": "餐飲",
+    "address": "臺北市文山區興隆路四段149號",
+    "indoor": true,
+    "opening_hours": "一至四11:30–22:30；五11:30–24:00；六11:00–24:00；日11:00–22:30；最後點餐一至四日21:30、五六23:00",
+    "price_min": null,
+    "price_max": null,
+    "source_url": "https://www.12hotpot.com.tw/store.php?area=1",
+    "source_ids": [
+      "W-R05"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": null,
+    "price_basis": null
+  },
+  {
+    "id": "X-R03",
+    "district": "新店區",
+    "name": "12MINI新店萬家福",
+    "category": "餐飲",
+    "address": "新北市新店區中興路三段1號",
+    "indoor": true,
+    "opening_hours": "每日11:00–22:00；最後點餐21:30",
+    "price_min": null,
+    "price_max": null,
+    "source_url": "https://www.12mini.com.tw/store.php",
+    "source_ids": [
+      "X-R03"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": null,
+    "price_basis": null
+  },
+  {
+    "id": "X-R04",
+    "district": "新店區",
+    "name": "石二鍋新店碧潭大全聯店",
+    "category": "餐飲",
+    "address": "新北市新店區環河路22號B1",
+    "indoor": true,
+    "opening_hours": "平日11:00–22:00；假日10:30–22:00；最後點餐21:00",
+    "price_min": null,
+    "price_max": null,
+    "source_url": "https://www.12hotpot.com.tw/store.php?area=1",
+    "source_ids": [
+      "X-R04"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": null,
+    "price_basis": null
+  },
+  {
+    "id": "X-R05",
+    "district": "新店區",
+    "name": "味譚韓式烤肉吃到飽大坪林",
+    "category": "餐飲",
+    "address": "新北市新店區二十張路1巷2弄8號",
+    "indoor": true,
+    "opening_hours": "一至四17:00–22:00；五至日12:00–22:00",
+    "price_min": null,
+    "price_max": null,
+    "source_url": "https://www.opentable.com.tw/restaurant/profile/309461",
+    "source_ids": [
+      "X-R05"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": null,
+    "price_basis": null
+  },
+  {
+    "id": "W-L01",
+    "district": "文山區",
+    "name": "景新分館",
+    "category": "室內休閒",
+    "address": "臺北市文山區景後街151號5至10樓",
+    "indoor": true,
+    "opening_hours": "二至六08:30–21:00；日一09:00–17:00；國定假日及每月第一個週四休館",
+    "price_min": 0,
+    "price_max": 0,
+    "source_url": "https://tpml.gov.taipei/News_Content.aspx?n=4F66F55F388033A7&s=4EEDC7CB3FB6C19E&sms=CFFFC938B352678A",
+    "source_ids": [
+      "W-L01"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://tpml.gov.taipei/cp.aspx?n=141EFA8D46038957",
+    "price_basis": "館內閱覽免費",
+    "hours_source_url": "https://tpml.gov.taipei/cp.aspx?n=141EFA8D46038957"
+  },
+  {
+    "id": "X-L01",
+    "district": "新店區",
+    "name": "新店中央圖書閱覽室",
+    "category": "室內休閒",
+    "address": "新北市新店區中央五街60號2樓",
+    "indoor": true,
+    "opening_hours": "二至六08:30–21:00；每月最後一個週四、國定假日休館",
+    "price_min": 0,
+    "price_max": 0,
+    "source_url": "https://www.library.ntpc.gov.tw/branch/libraryBranch/detail/8aa9646575074db0a99c641a5f029ddb?branchId=69aa68e76c614169aeea5f032dcf5c62",
+    "source_ids": [
+      "X-L01"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://www.library.ntpc.gov.tw/branch/libraryBranch/detail/8aa9646575074db0a99c641a5f029ddb?branchId=69aa68e76c614169aeea5f032dcf5c62",
+    "price_basis": "館內閱覽"
+  },
+  {
+    "id": "Z-L01",
+    "district": "中正區",
+    "name": "二二八和平公園",
+    "category": "戶外休閒",
+    "address": "臺北市中正區二二八和平公園",
+    "indoor": false,
+    "opening_hours": "全年24小時",
+    "price_min": 0,
+    "price_max": 0,
+    "source_url": "https://www.travel.taipei/zh-tw/attraction/details/31?ccms_cs=1",
+    "source_ids": [
+      "Z-L01"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://www.travel.taipei/zh-tw/attraction/details/31?ccms_cs=1",
+    "price_basis": "公園散步",
+    "government_id": "Attraction_379000000A_000031",
+    "government_source_url": "https://data.gov.tw/dataset/7777"
+  },
+  {
+    "id": "Z-L02",
+    "district": "中正區",
+    "name": "國立臺灣博物館",
+    "category": "室內休閒",
+    "address": "臺北市中正區襄陽路2號",
+    "indoor": true,
+    "opening_hours": "二至日09:30–17:00；售票至16:30；週一休館",
+    "price_min": 30,
+    "price_max": 30,
+    "source_url": "https://www.travel.taipei/zh-tw/attraction/details/22",
+    "source_ids": [
+      "Z-L02"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://www.travel.taipei/zh-tw/attraction/details/22",
+    "price_basis": "全票30元",
+    "government_id": "Attraction_379000000A_000022",
+    "government_source_url": "https://data.gov.tw/dataset/7777"
+  },
+  {
+    "id": "Z-L03",
+    "district": "中正區",
+    "name": "國立中正紀念堂",
+    "category": "戶外休閒",
+    "address": null,
+    "indoor": false,
+    "opening_hours": "09:00–18:00",
+    "price_min": null,
+    "price_max": null,
+    "source_url": "https://www.travel.taipei/en/attraction/details/445/",
+    "source_ids": [
+      "Z-L03"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": null,
+    "price_basis": null,
+    "government_id": "Attraction_379000000A_000023",
+    "government_source_url": "https://data.gov.tw/dataset/7777"
+  },
+  {
+    "id": "W-L02",
+    "district": "文山區",
+    "name": "二格山系_仙跡岩親山步道",
+    "category": "戶外休閒",
+    "address": "臺北市文山區景興路243巷",
+    "indoor": false,
+    "opening_hours": "24小時（步道，建議白天）",
+    "price_min": null,
+    "price_max": null,
+    "source_url": "https://www.travel.taipei/zh-tw/attraction/wenshan?location=120&mode=list&page=1&sortby=location",
+    "source_ids": [
+      "W-L02"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": null,
+    "price_basis": null,
+    "government_id": "Attraction_379000000A_000186",
+    "government_source_url": "https://data.gov.tw/dataset/7777"
+  },
+  {
+    "id": "W-L03",
+    "district": "文山區",
+    "name": "指南宮",
+    "category": "戶外休閒",
+    "address": "臺北市文山區萬壽路115號",
+    "indoor": false,
+    "opening_hours": "06:00–20:00",
+    "price_min": null,
+    "price_max": null,
+    "source_url": "https://www.travel.taipei/zh-tw/attraction/wenshan?location=120&mode=list&page=1&sortby=location",
+    "source_ids": [
+      "W-L03"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": null,
+    "price_basis": null,
+    "government_id": "Attraction_379000000A_000064",
+    "government_source_url": "https://data.gov.tw/dataset/7777"
+  },
+  {
+    "id": "X-L02",
+    "district": "新店區",
+    "name": "碧潭風景區",
+    "category": "戶外休閒",
+    "address": "新北市新店區新店路",
+    "indoor": false,
+    "opening_hours": "24小時",
+    "price_min": 0,
+    "price_max": 0,
+    "source_url": "https://newtaipei.travel/zh-tw/Attractions/Detail/109613",
+    "source_ids": [
+      "X-L02"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": "https://newtaipei.travel/zh-tw/Attractions/Detail/109613",
+    "price_basis": "河岸散步，其他設施另計",
+    "government_id": "Attraction_382000000A_109613",
+    "government_source_url": "https://data.gov.tw/dataset/7777"
+  },
+  {
+    "id": "X-L03",
+    "district": "新店區",
+    "name": "陽光運動園區",
+    "category": "戶外休閒",
+    "address": "新北市新店區安業街",
+    "indoor": false,
+    "opening_hours": null,
+    "price_min": null,
+    "price_max": null,
+    "source_url": "https://newtaipei.travel/zh-tw/attractions/detail/112381",
+    "source_ids": [
+      "X-L03"
+    ],
+    "checked_at": "2026-12-29",
+    "price_source_url": null,
+    "price_basis": null,
+    "government_id": "Attraction_382000000A_112381",
+    "government_source_url": "https://data.gov.tw/dataset/7777"
+  }
+]

@@ -1,0 +1,104 @@
+[
+  {
+    "id": "A",
+    "district": "文山區",
+    "name": "模擬餐廳 A",
+    "category": "餐飲",
+    "address": "合成資料，非實際地址",
+    "indoor": true,
+    "opening_hours": "每日16:00–22:00",
+    "price_min": 220,
+    "price_max": 320,
+    "source_url": null,
+    "source_ids": [
+      "DEMO:A"
+    ],
+    "checked_at": "2026-12-29",
+    "price_basis": "合成測試"
+  },
+  {
+    "id": "B",
+    "district": "文山區",
+    "name": "模擬餐廳 B",
+    "category": "餐飲",
+    "address": "合成資料，非實際地址",
+    "indoor": true,
+    "opening_hours": "每日16:00–22:00",
+    "price_min": 250,
+    "price_max": 350,
+    "source_url": null,
+    "source_ids": [
+      "DEMO:B"
+    ],
+    "checked_at": "2026-12-29",
+    "price_basis": "合成測試"
+  },
+  {
+    "id": "C",
+    "district": "文山區",
+    "name": "模擬餐廳 C",
+    "category": "餐飲",
+    "address": "合成資料，非實際地址",
+    "indoor": true,
+    "opening_hours": "每日16:00–22:00",
+    "price_min": 450,
+    "price_max": 600,
+    "source_url": null,
+    "source_ids": [
+      "DEMO:C"
+    ],
+    "checked_at": "2026-12-29",
+    "price_basis": "合成測試"
+  },
+  {
+    "id": "L1",
+    "district": "文山區",
+    "name": "模擬戶外景點",
+    "category": "戶外休閒",
+    "address": "合成資料，非實際地址",
+    "indoor": false,
+    "opening_hours": "每日16:00–22:00",
+    "price_min": 0,
+    "price_max": 0,
+    "source_url": null,
+    "source_ids": [
+      "DEMO:L1"
+    ],
+    "checked_at": "2026-12-29",
+    "price_basis": "合成測試"
+  },
+  {
+    "id": "L2",
+    "district": "文山區",
+    "name": "模擬室內景點",
+    "category": "室內休閒",
+    "address": "合成資料，非實際地址",
+    "indoor": true,
+    "opening_hours": "每日16:00–22:00",
+    "price_min": 0,
+    "price_max": 0,
+    "source_url": null,
+    "source_ids": [
+      "DEMO:L2"
+    ],
+    "checked_at": "2026-12-29",
+    "price_basis": "合成測試"
+  },
+  {
+    "id": "U",
+    "district": "文山區",
+    "name": "模擬資訊不足餐廳",
+    "category": "餐飲",
+    "address": "合成資料，非實際地址",
+    "indoor": true,
+    "opening_hours": null,
+    "price_min": null,
+    "price_max": null,
+    "source_url": null,
+    "source_ids": [
+      "DEMO:U"
+    ],
+    "checked_at": "2026-12-29",
+    "price_basis": "合成測試"
+  }
+]

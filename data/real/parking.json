@@ -1,0 +1,819 @@
+[
+  {
+    "id": "TP-TPE0045",
+    "district": "中正區",
+    "name": "台灣聯通華山停車場",
+    "address": "忠孝東路2段88號地下2至5層",
+    "rate_rule": {
+      "hourly": 100,
+      "unit_minutes": 30,
+      "original": "計時：小型車100元/時，停車全程以半小時計。月租：小型車全日10,000元/月。",
+      "billing_basis": "官方全程半小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/128435",
+    "source_ids": [
+      "TP-TPE0045"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "TP-TPE0080",
+    "district": "文山區",
+    "name": "興隆市場旁平面停車場",
+    "address": "興隆路2段97號旁",
+    "rate_rule": {
+      "hourly": 20,
+      "unit_minutes": 30,
+      "original": "計時：20元/時，全程以半小時計費。月租：4,800元/月。",
+      "billing_basis": "官方全程半小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/128435",
+    "source_ids": [
+      "TP-TPE0080"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "TP-TPE0088",
+    "district": "中正區",
+    "name": "兩廳院地下停車場",
+    "address": "中山南路21-1號地下1層",
+    "rate_rule": {
+      "hourly": 50,
+      "unit_minutes": 30,
+      "original": "計時：小型車50元/時，停車全程以半小時計。月租：小型車全日5,400元/月。",
+      "billing_basis": "官方全程半小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/128435",
+    "source_ids": [
+      "TP-TPE0088"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "TP-TPE0094",
+    "district": "文山區",
+    "name": "景華公園地下停車場",
+    "address": "景華街55號地下(地下共2層)",
+    "rate_rule": {
+      "hourly": 20,
+      "unit_minutes": 30,
+      "original": "計時：小型車20元/時，停車全程以半小時計。月租：小型車全日4,800元/月，大型重型機車全日2,400元/月。",
+      "billing_basis": "官方全程半小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/128435",
+    "source_ids": [
+      "TP-TPE0094"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "TP-TPE0097",
+    "district": "文山區",
+    "name": "三福街平面停車場",
+    "address": "景隆街36巷內",
+    "rate_rule": {
+      "hourly": 20,
+      "unit_minutes": 30,
+      "original": "計時：小型車(含大型重型機車)20元/時，停車全程以半小時計。月租：小型車全日4,800元/月。",
+      "billing_basis": "官方全程半小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/128435",
+    "source_ids": [
+      "TP-TPE0097"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "TP-TPE0154",
+    "district": "中正區",
+    "name": "耕莘文教院前平面停車場",
+    "address": "辛亥路1段22號前（耕莘文教院前）",
+    "rate_rule": {
+      "hourly": 30,
+      "unit_minutes": 30,
+      "original": "計時：小型車(含大型重型機車)30元/時，停車全程以半小時計。月租：小型車全日7,200元/月。",
+      "billing_basis": "官方全程半小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/128435",
+    "source_ids": [
+      "TP-TPE0154"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060128",
+    "district": "新店區",
+    "name": "大潤發碧潭店停車場",
+    "address": "新北市新店區環河路22號B2/1~139及141~201號車格",
+    "rate_rule": {
+      "hourly": 100,
+      "unit_minutes": 60,
+      "original": "小型車計時100元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060128"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060104",
+    "district": "新店區",
+    "name": "宜家家居股份有限公司新店分公司停車場",
+    "address": "新北市新店區中央路157、159號B1及2F、3F",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;重型機車計時80元;小型車月租8000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060104"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060073",
+    "district": "新店區",
+    "name": "統帥工業區停車場",
+    "address": "新北市新店區寶興路45巷8弄5號1樓、B1",
+    "rate_rule": {
+      "hourly": 40,
+      "unit_minutes": 60,
+      "original": "小型車計時40元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060073"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-010150",
+    "district": "新店區",
+    "name": "新店安坑停車場(正承)",
+    "address": "新北市新店區安民街與安興路口",
+    "rate_rule": {
+      "hourly": 50,
+      "unit_minutes": 60,
+      "original": "小型車計時50元;小型車月租5000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-010150"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060143",
+    "district": "新店區",
+    "name": "Times新店央北二啟文停車場",
+    "address": "新北市新店區央北二路、啟文路及合記街口",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;小型車月租8000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060143"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060145",
+    "district": "新店區",
+    "name": "新店安興平面停車場",
+    "address": "新北市新店區安興路與安民街交叉口",
+    "rate_rule": {
+      "hourly": 30,
+      "unit_minutes": 60,
+      "original": "小型車計時30元;小型車月租4000元;機車免費;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060145"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060146",
+    "district": "新店區",
+    "name": "城市車旅新店寶中停車場",
+    "address": "新北市新店區寶中路63號對面空地",
+    "rate_rule": {
+      "hourly": 100,
+      "unit_minutes": 60,
+      "original": "小型車計時100元;小型車月租5000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060146"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060095",
+    "district": "新店區",
+    "name": "新店區中央公有零售市場停車場",
+    "address": "新北市新店區中央五街60號1F/4~11號車格位",
+    "rate_rule": {
+      "hourly": 30,
+      "unit_minutes": 60,
+      "original": "小型車計時30元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060095"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060031",
+    "district": "新店區",
+    "name": "江陵禮一期停車場",
+    "address": "新店區民權路63、65、67號B5~B7",
+    "rate_rule": {
+      "hourly": 40,
+      "unit_minutes": 60,
+      "original": "小型車計時40元;小型車月租4200元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060031"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060089",
+    "district": "新店區",
+    "name": "俥亭新店中正平面停車場",
+    "address": "新北市新店區中正路30號旁空地",
+    "rate_rule": {
+      "hourly": 60,
+      "unit_minutes": 60,
+      "original": "小型車計時60元;小型車月租6000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060089"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060081",
+    "district": "新店區",
+    "name": "白金花園收費停車場",
+    "address": "新北市新店區安興路77號B1、B2",
+    "rate_rule": {
+      "hourly": 50,
+      "unit_minutes": 60,
+      "original": "小型車計時50元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060081"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060084",
+    "district": "新店區",
+    "name": "全球科技特區停車場",
+    "address": "新北市新店區寶橋路235巷118號",
+    "rate_rule": {
+      "hourly": 50,
+      "unit_minutes": 60,
+      "original": "小型車計時50元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060084"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060153",
+    "district": "新店區",
+    "name": "Times新店中正路停車場",
+    "address": "新北市新店區中正路329巷7號旁",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;小型車月租8000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060153"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060156",
+    "district": "新店區",
+    "name": "Times新店中正路第2停車場",
+    "address": "新北市新店區中正路329巷1弄2號對面",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;小型車月租8000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060156"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060039",
+    "district": "新店區",
+    "name": "臺北科學城停車場",
+    "address": "新北市新店區北新路3段213號B2~B4/1~366號格位",
+    "rate_rule": {
+      "hourly": 60,
+      "unit_minutes": 60,
+      "original": "小型車計時60元;小型車月租5000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060039"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060115",
+    "district": "新店區",
+    "name": "新店中央平面停車場",
+    "address": "新北市新店區斯馨路往央北二路400公尺處",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;小型車月租8000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060115"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060159",
+    "district": "新店區",
+    "name": "央北青年社會住宅地下停車場",
+    "address": "新北市新店區中山路137號B1、B2",
+    "rate_rule": {
+      "hourly": 50,
+      "unit_minutes": 60,
+      "original": "小型車計時50元;小型車月租3000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060159"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060161",
+    "district": "新店區",
+    "name": "嘟嘟房新店北新站停車場",
+    "address": "新北市新店區北新路3段51號B1，請由北新路3段65巷13弄進出",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060161"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060092",
+    "district": "新店區",
+    "name": "新店國校停車場",
+    "address": "新北市新店區國校路30號對面空地",
+    "rate_rule": {
+      "hourly": 100,
+      "unit_minutes": 60,
+      "original": "小型車計時100元;小型車月租8000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060092"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060067",
+    "district": "新店區",
+    "name": "矽谷溫泉會館停車場",
+    "address": "新北市新店區中正路491-1號B1~B6",
+    "rate_rule": {
+      "hourly": 100,
+      "unit_minutes": 60,
+      "original": "小型車計時100元;小型車月租5000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060067"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060162",
+    "district": "新店區",
+    "name": "新店溪洲園區停車場",
+    "address": "新北市新店區溪洲路226號1樓/1~21號車格位",
+    "rate_rule": {
+      "hourly": 30,
+      "unit_minutes": 60,
+      "original": "小型車計時30元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060162"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060078",
+    "district": "新店區",
+    "name": "新環停車場",
+    "address": "新北市新店區環河路181-1號旁空地",
+    "rate_rule": {
+      "hourly": 40,
+      "unit_minutes": 60,
+      "original": "小型車計時40元;小型車月租4000元;小型車月租2000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060078"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060126",
+    "district": "新店區",
+    "name": "台灣聯通新店安光停車場",
+    "address": "新北市新店區安光路75號B1/573~686號汽車位及435~452號機車位",
+    "rate_rule": {
+      "hourly": 100,
+      "unit_minutes": 60,
+      "original": "小型車計時100元;小型車月租8000元;機車免費;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060126"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060051",
+    "district": "新店區",
+    "name": "行遍天下大樓停車場",
+    "address": "新北市新店區中興路3段3號B2",
+    "rate_rule": {
+      "hourly": 60,
+      "unit_minutes": 60,
+      "original": "小型車計時60元;小型車月租5000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060051"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060075",
+    "district": "新店區",
+    "name": "TOP科技大樓停車場",
+    "address": "新北市新店區寶橋路188號B1、B2",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;小型車月租5000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060075"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060137",
+    "district": "新店區",
+    "name": "嘟嘟房新店民權站停車場",
+    "address": "新北市新店區民權路78號B2",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;小型車月租8000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060137"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060150",
+    "district": "新店區",
+    "name": "安忠84停車場",
+    "address": "新北市新店區安忠路84巷旁",
+    "rate_rule": {
+      "hourly": 20,
+      "unit_minutes": 60,
+      "original": "小型車計時20元;小型車月租4800元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060150"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060124",
+    "district": "新店區",
+    "name": "北新路二段停車場",
+    "address": "新北市新店區北新路2段185號旁空地",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;小型車月租8000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060124"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060060",
+    "district": "新店區",
+    "name": "台灣聯通台北慈濟醫院停車場",
+    "address": "新北市新店區建國路277號、277-1號B1/1~14、16~22、26~32、36~41號格位及B2、B3",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;小型車月租4800元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060060"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-170041",
+    "district": "新店區",
+    "name": "京站小碧潭商場暨里民停車場",
+    "address": "新北市新店區中央路157號B1商場C,E,F區、2樓商場B區、3樓商場D,E,F區、人工地盤2樓(車位編號詳附件)",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;小型車月租4000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-170041"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060098",
+    "district": "新店區",
+    "name": "成美收費停車場",
+    "address": "新北市新店區安德街26巷1號B1、B2",
+    "rate_rule": {
+      "hourly": 40,
+      "unit_minutes": 60,
+      "original": "小型車計時40元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060098"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060169",
+    "district": "新店區",
+    "name": "民權路停車場",
+    "address": "新北市新店區民權路131號B1",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060169"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060170",
+    "district": "新店區",
+    "name": "新店安德三停車場",
+    "address": "新北市新店區安德街130巷36號旁空地",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;小型車月租4000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060170"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060093",
+    "district": "新店區",
+    "name": "Times新店環河路停車場",
+    "address": "新北市新店區環河路19巷3弄1號對面",
+    "rate_rule": {
+      "hourly": 80,
+      "unit_minutes": 60,
+      "original": "小型車計時80元;小型車月租8000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060093"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060135",
+    "district": "新店區",
+    "name": "央北停車場",
+    "address": "新北市新店區中山路與央北二路交叉口",
+    "rate_rule": {
+      "hourly": 40,
+      "unit_minutes": 60,
+      "original": "小型車計時40元;小型車月租4000元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060135"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060122",
+    "district": "新店區",
+    "name": "新店中正平面停車場",
+    "address": "新北市新店區中正路658號旁",
+    "rate_rule": {
+      "hourly": 60,
+      "unit_minutes": 60,
+      "original": "小型車計時60元;小型車月租4800元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060122"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  },
+  {
+    "id": "NT-060139",
+    "district": "新店區",
+    "name": "陽光PARK社區立體停車場",
+    "address": "新北市新店區安興路105號1樓/2~25號車格位",
+    "rate_rule": {
+      "hourly": 30,
+      "unit_minutes": 60,
+      "original": "小型車計時30元;",
+      "billing_basis": "未明示計費單位；保守按開始一小時計"
+    },
+    "opening_hours": "24小時",
+    "source_url": "https://data.gov.tw/dataset/122955",
+    "source_ids": [
+      "NT-060139"
+    ],
+    "checked_at": "2026-12-29",
+    "availability": "unknown"
+  }
+]

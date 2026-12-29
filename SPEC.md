@@ -67,6 +67,8 @@
 - 測試：另建 `data/demo/` 自製情境資料，故意配置確定的價位、室內外屬性、缺漏欄位；介面及紀錄明確標示「模擬測試」，不得當成真實營業、天氣或空位資訊。
 - 不收集姓名、電話、精確住址、付款或 GPS 位置；公開 Repo 不含私人資料、金鑰或使用者歷史紀錄。
 
+實作補充（2026-12-29）：區級 CWA 預報 API 需授權，本階段先使用 Open-Meteo 非商業公開快照（CC BY 4.0）；以氣象署行政區代表座標查詢，並標註網格、下載時間及有效時段。觀光署餐飲資料缺目標三區，以官網門市與公開菜單補足；詳細來源及限制見 data/SOURCES.md。超過 24 小時的天氣快照回 unknown。此技術來源替代未另取得教師核可，必要時再確認。
+
 ## 5 分工
 
 組員及人數尚未確定，以下為待組內確認的模組分工；同一人可負責多個模組，不虛填姓名。
@@ -116,6 +118,8 @@
 |---|---|---|
 | 2026-12-29 | 建立 v0.1 待核可規格；限定三區、三項必做功能與三個查詢工具 | 一週內完成具可展示、可驗收的 Agent，避免承諾無法核實的即時空位或大型路線系統 |
 | 2026-12-29 | v1.0：依組員回報記錄老師核可 | 未變更功能範圍，進入部署骨架階段 |
+
+| 2026-12-29 | 資料層實作：公開來源快照、獨立 Demo 資料、三個查詢工具 | CWA 授權及餐飲資料缺漏，採具來源標註的替代資料；範圍不變，尚未接上 Agent |
 
 參考教師：[期末專題說明書](https://github.com/shuochenghu/115_1_GenAI-App-Development-Student/blob/main/week14/final_project/期末專題說明書.md)、[第14週 Agent 基礎 App](https://github.com/shuochenghu/115_1_GenAI-App-Development-Student/tree/main/week14/week14_agent_lite)、[教師 SPEC 範例](https://github.com/shuochenghu/115_1_GenAI-App-Development-Student/blob/main/week14/final_project/example_dorm/SPEC.md)。
 
