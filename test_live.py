@@ -59,6 +59,26 @@ class TestLive(unittest.TestCase):
         self.assertEqual(a["web_actions"],1)
         self.assertEqual(f.requests[0]["tools"][0]["external_web_access"],True)
         self.assertEqual(f.requests[0]["max_tool_calls"],2)
+    def test_split_retrieval_and_combined_plan(self):
+        leisure=venue(name="測試室內景點",address="臺北市文山區測試路9號",category="室內休閒",price=0)
+        rid=identity(venue()["name"],venue()["address"])
+        lid=identity(leisure["name"],leisure["address"])
+        f=Fake([search_response([venue()]),search_response([leisure]),places(),places("室內休閒"),final([item(rid,260),item(lid,0,"19:15","20:00")])])
+        a=run_agent(f,"mock",request(plan_type="餐飲與休閒"),dataset="live",round_budget=8)
+        self.assertEqual(a["result"]["status"],"planned")
+        self.assertEqual(a["model_calls"],5)
+        self.assertIn("只負責「餐飲」",f.requests[0]["input"])
+        self.assertIn("只負責「休閒」",f.requests[1]["input"])
+        self.assertEqual([x["arguments"]["category"] for x in a["trace"][:2]],["餐飲","休閒"])
+    def test_web_candidate_rejection_exposed(self):
+        f=Fake([search_response([venue(source_url="https://example.org/missing")])])
+        a=run_agent(f,"mock",request(),dataset="live",round_budget=8)
+        self.assertEqual(a["result"]["status"],"insufficient")
+        self.assertEqual(a["trace"][0]["results"]["diagnostics"]["地點來源未匹配"],1)
+    def test_url_normalized_but_not_unrelated_query(self):
+        from live_data import match_source
+        self.assertEqual(match_source(SRC+"?utm_source=test#x",SOURCES),SRC)
+        self.assertIsNone(match_source(SRC+"?branch=other",SOURCES))
     def test_live_error_no_snapshot_fallback(self):
         f=Fake([])
         a=run_agent(f,"mock",request(),dataset="live",round_budget=6)

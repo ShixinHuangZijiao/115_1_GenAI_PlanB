@@ -8,7 +8,7 @@ from tools import (DISTRICTS, CATEGORIES, TAIPEI, get_weather, search_places,
                    search_parking, _minutes, _number)
 
 MAX_ROUNDS=5
-MAX_API_CALLS=6
+MAX_API_CALLS=8
 MAX_CALLS=4
 LIMITS={"get_weather":1,"search_places":2,"search_parking":1}
 FUNCTIONS={"get_weather":get_weather,"search_places":search_places,"search_parking":search_parking}
@@ -239,29 +239,49 @@ def verify(plan, req, evidence, weather, previous):
 def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5,web_model=None,previous_names=()):
     trace=[]; calls=Counter(); seen=set(); evidence={}; weather=None; rounds=0
     tokens={"input":0,"output":0}
-    candidate_plan=None; forced=None; web_actions=0; live=None
+    candidate_plan=None; forced=None; web_actions=0; live=None; live_notes=[]
     def done(plan):
+        if dataset=="live" and live_notes:
+            plan["unknowns"]=list(dict.fromkeys(plan.get("unknowns",[])+live_notes))
         return {"result":plan,"trace":trace,"model_calls":rounds,"tool_calls":sum(calls.values()),"tokens":tokens,"dataset":dataset,"web_actions":web_actions}
     try: req=validate_request(request,dataset)
     except (ValueError,TypeError,KeyError) as ex:return done(empty("輸入超出範圍或格式錯誤："+str(ex)))
     if dataset not in ("real","demo","live") or type(round_budget) is not int or round_budget<1:return done(empty("模型額度不足或資料集無效"))
     if dataset=="live":
-        from live_data import fetch_public_web, live_weather, search_live_places
-        if round_budget<3:return done(empty("即時查詢需至少三次剩餘模型額度"))
-        rounds+=1
-        try:
-            live=fetch_public_web(client,web_model or model,req,previous_names)
-            web_actions=live["web_actions"]
-            for k in tokens:tokens[k]+=live["tokens"][k]
-            trace.append({"name":"live_web_search","arguments":{"district":req["district"],"date":req["date"],"plan_type":req["plan_type"]},"status":live["status"],"results":{"status":live["status"],"sources":live["sources"],"retrieved_at":live["retrieved_at"],"web_actions":web_actions,"note":live["note"],"candidate_count":len(live["places"])+len(live["parking"])}})
-            if live["status"]!="ok":return done(empty(live["note"]))
-        except Exception:
-            trace.append({"name":"live_web_search","arguments":{"district":req["district"]},"status":"unavailable","results":{"status":"unavailable","note":"即時搜尋服務未成功；不以快照冒充即時結果。"}})
-            return done(empty("即時網路搜尋暫時無法使用，未產生虛構地點。"))
+        from live_data import fetch_public_web, live_weather, search_live_places, search_categories
+        categories=search_categories(req)
+        minimum=len(categories)+len(categories)+1
+        if round_budget<minimum:return done(empty("剩餘額度不足以完成指定的即時搜尋與行程規劃"))
+        live={"places":[],"parking":[]}
+        for category in categories:
+            rounds+=1
+            try:
+                found=fetch_public_web(client,web_model or model,req,previous_names,category)
+                web_actions+=found["web_actions"]
+                for k in tokens:tokens[k]+=found["tokens"][k]
+                live["places"].extend(found["places"]);live["parking"].extend(found["parking"])
+                diag=found.get("diagnostics",{})
+                eligible=sum(p.get("price_max") is not None and p["price_max"]<=req["budget_per_person"] and bool(p.get("schedule_windows")) for p in found["places"])+len(found["parking"])
+                note=category+"：網路找到 "+str(len(found["places"])+len(found["parking"]))+" 筆候選，"+str(eligible)+" 筆具價格及時段證據。"
+                if diag:note+=" "+"；".join(str(k)+" "+str(v) for k,v in diag.items())
+                live_notes.append(note)
+                trace.append({"name":"live_web_search","arguments":{"district":req["district"],"date":req["date"],"category":category},"status":found["status"],"results":{"status":found["status"],"sources":found["sources"],"retrieved_at":found["retrieved_at"],"web_actions":found["web_actions"],"note":note,"diagnostics":diag,"candidate_count":len(found["places"])+len(found["parking"]),"eligible_count":eligible,"unknown_candidates":[p for p in found["places"] if p.get("price_max") is None or not p.get("schedule_windows")]}})
+            except Exception:
+                note=category+"即時搜尋服務未成功；不使用快照替代。"
+                live_notes.append(note)
+                trace.append({"name":"live_web_search","arguments":{"district":req["district"],"category":category},"status":"unavailable","results":{"status":"unavailable","note":note}})
+        if not live["places"]:
+            plan=empty("即時網路搜尋沒有取得可用地點。")
+            plan["unknowns"].extend(live_notes)
+            return done(plan)
     def missing():
         # Required queries are a guardrail, not a fixed itinerary or tool sequence.
         needed=[]
-        if calls["search_places"]==0:needed.append("search_places")
+        if dataset=="live":
+            scanned={t.get("arguments",{}).get("category") for t in trace if t["name"]=="search_places" and t["status"]!="invalid"}
+            if req["plan_type"] in ("餐飲","餐飲與休閒") and "餐飲" not in scanned and calls["search_places"]<2:needed.append("search_places")
+            if req["plan_type"] in ("休閒","餐飲與休閒") and not scanned.intersection({"室內休閒","戶外休閒"}) and calls["search_places"]<2:needed.append("search_places")
+        elif calls["search_places"]==0:needed.append("search_places")
         if req["transport"]=="汽車" and calls["search_parking"]==0:needed.append("search_parking")
         return needed
     def safe_partial(reason):
@@ -270,7 +290,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             if p["itinerary"]:
                 p["status"]="partial";p["unknowns"].append(reason);p["stop_reason"]=reason;return done(p)
         return done(empty(reason))
-    messages=[{"role":"user","content":json.dumps({"request":req,"previous":previous,"dataset":dataset},ensure_ascii=False)}]
+    messages=[{"role":"user","content":json.dumps({"request":req,"previous":previous,"dataset":dataset,"live_search_summary":live_notes},ensure_ascii=False)}]
     agent_budget=min(MAX_ROUNDS,round_budget-rounds)
     for i in range(agent_budget):
         remaining=agent_budget-i
@@ -312,7 +332,16 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             c=requested[0];name=_attr(c,"name")
             if name not in LIMITS or calls[name]>=LIMITS[name]:return safe_partial("未授權工具或超過單項上限")
             args=json.loads(_attr(c,"arguments",""))
-            try:actual=canonical_args(name,args,req)
+            try:
+                actual=canonical_args(name,args,req)
+                if dataset=="live" and name=="search_places":
+                    scanned={t.get("arguments",{}).get("category") for t in trace if t["name"]=="search_places" and t["status"]!="invalid"}
+                    if req["plan_type"]=="餐飲":actual.update(category="餐飲")
+                    elif req["plan_type"]=="休閒" and actual["category"]=="餐飲":actual.update(category="室內休閒",indoor_only=True)
+                    elif req["plan_type"]=="餐飲與休閒":
+                        if actual["category"]=="餐飲" and "餐飲" in scanned:actual.update(category="室內休閒",indoor_only=True)
+                        elif actual["category"]!="餐飲" and scanned.intersection({"室內休閒","戶外休閒"}):actual.update(category="餐飲")
+                    if req["event"]=="下雨" and actual["category"]!="餐飲":actual.update(category="室內休閒",indoor_only=True)
             except (ValueError,TypeError,KeyError) as ex:
                 calls[name]+=1
                 reason="工具參數超出規範："+str(ex)

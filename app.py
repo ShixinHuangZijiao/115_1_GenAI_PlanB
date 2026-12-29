@@ -1,5 +1,6 @@
 """Plan B Streamlit app; real model requests gated by administrator test token."""
 import hmac
+import re
 import os
 from pathlib import Path
 from threading import Lock
@@ -100,6 +101,9 @@ def execute(req,data,prior=None,prior_names=()):
         release(n,used)
 if submit:
     req=dict(district=district,date=str(day),start_time=start.strftime("%H:%M"),end_time=end.strftime("%H:%M"),people=int(people),budget_per_person=int(budget),transport=transport,parking_budget=int(parking_budget),notes=notes,plan_type=plan_type,event="無",exclude_ids=[])
+    if dataset=="live" and req["plan_type"]=="餐飲" and re.search(r"(再|接著|然後|之後).{0,12}(景點|休閒|室內|逛|看展|電影)",notes) and not re.search(r"(不需要|不要|不用).{0,6}(景點|休閒|室內|逛|看展|電影)",notes):
+        req["plan_type"]="餐飲與休閒"
+        st.info("已依額外需求調整為餐飲與休閒。")
     answer=execute(req,dataset)
     if answer is not None:
         st.session_state.active_request=req
@@ -212,7 +216,7 @@ if "active_answer" in st.session_state:
     active=st.session_state.active_answer
     result=active["result"]
     st.subheader("目前行程")
-    st.caption(mode_labels[active["dataset"]]+"｜"+st.session_state.active_request["date"]+"｜"+st.session_state.active_request["event"])
+    st.caption(mode_labels[active["dataset"]]+"｜"+st.session_state.active_request["date"]+"｜"+st.session_state.active_request["event"]+"｜"+st.session_state.active_request["plan_type"])
     labels={"planned":"已產生可核對方案","partial":"部分完成／尚有缺漏","insufficient":"目前資料不足"}
     st.info(labels[result["status"]])
     evidence=answer_evidence(active)
@@ -221,9 +225,9 @@ if "active_answer" in st.session_state:
     leisure=sum(i["estimated_cost_per_person"] for i in result["itinerary"] if evidence.get(i["place_id"],{}).get("category")!="餐飲")
     park=(result.get("parking") or {}).get("estimated_total_fee",0)
     cols=st.columns(3)
-    cols[0].metric("每人餐費",f"NT$ {meal}")
-    cols[1].metric("每人休閒費",f"NT$ {leisure}")
-    cols[2].metric("全團預估總費用",f"NT$ {(meal+leisure)*st.session_state.active_request['people']+park}")
+    cols[0].metric("每人餐費",f"NT$ {meal}" if result["itinerary"] else "尚未估算")
+    cols[1].metric("每人休閒費",f"NT$ {leisure}" if result["itinerary"] else "尚未估算")
+    cols[2].metric("全團預估總費用",f"NT$ {(meal+leisure)*st.session_state.active_request['people']+park}" if result["itinerary"] else "尚未估算")
     for u in result["unknowns"]:st.write("• "+u)
     if "previous_answer" in st.session_state:
         st.subheader("行程變更前後對照")
