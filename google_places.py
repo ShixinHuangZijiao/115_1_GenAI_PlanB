@@ -182,9 +182,9 @@ def acceptance_export(answer):
     """Never serialize current Google Places records into downloadable artifacts."""
     if not answer.get("google_evidence") and not answer.get("result",{}).get("google_used"):return answer
     result=answer["result"]
-    export={k:answer[k] for k in ("model_calls","tool_calls","tokens","dataset","web_actions","google_calls") if k in answer}
+    export={k:answer[k] for k in ("model_calls","agent_model_calls","web_model_calls","tool_calls","tokens","dataset","web_actions","google_calls") if k in answer}
     export["result"]={"status":result["status"],"outcome":result.get("outcome"),"stop_count":len(result["itinerary"]),"missing_components":result.get("missing_components",[])}
-    export["trace"]=[{"name":t["name"],"status":t["status"]} for t in answer["trace"]]
+    export["trace"]=[{k:t[k] for k in ("name","status","origin","authorized","agent_round","parent_agent_round","google_local_candidate_count","google_local_eligible_count") if k in t} for t in answer["trace"]]
     return export
 
 

@@ -19,6 +19,10 @@ class OrderTests(unittest.TestCase):
         a=run_agent(f,"mock",request(adaptive_search=True),dataset="live",round_budget=14,google_places_key=FAKE_KEY)
     self.assertEqual(h.call_count,1);w.assert_not_called();weather.assert_not_called()
     self.assertEqual([t["name"] for t in a["trace"][:2]],["search_places","google_places_search"])
+    self.assertTrue(a["trace"][0]["authorized"]);self.assertEqual(a["trace"][0]["agent_round"],1);self.assertEqual(a["trace"][1]["parent_agent_round"],1)
+    self.assertEqual(a["trace"][0]["status"],"insufficient");self.assertEqual(a["trace"][0]["google_local_eligible_count"],1)
+    from google_places import acceptance_export
+    exported=acceptance_export(a);self.assertEqual(exported["trace"][0]["google_local_eligible_count"],1);self.assertEqual(exported["trace"][1]["parent_agent_round"],1)
     self.assertEqual(a["agent_model_calls"],2);self.assertEqual(a["web_model_calls"],0)
  def test_agent_selects_parking_first_then_restaurant(self):
     f=Fake([park(),search_response([], [parking()]),places(),search_response([venue()]),final([])])
@@ -63,3 +67,18 @@ class OrderTests(unittest.TestCase):
     with patch("live_data.live_weather") as w:
         a=run_agent(Fake([bad,final([])]*3),"mock",q,dataset="live",round_budget=14)
     w.assert_not_called();self.assertEqual(a["trace"][0]["status"],"invalid")
+ def test_streamlit_trace_labels_parent_then_provider(self):
+    import os,sys
+    from datetime import datetime,timedelta,time
+    from types import SimpleNamespace
+    from test_ui_audit import ENV,init,widget
+    from tools import TAIPEI
+    tomorrow=datetime.now(TAIPEI).date()+timedelta(days=1)
+    f=Fake([places(),final([])])
+    with patch.dict(os.environ,ENV),patch.dict(sys.modules,{"openai":SimpleNamespace(OpenAI=lambda **kw:f)}),patch("google_places.httpx.post",return_value=fake_http([raw_place(day=tomorrow)])):
+        a=init();widget(a.selectbox,"行政區").set_value("文山區");a.date_input[0].set_value(tomorrow);widget(a.time_input,"開始").set_value(time(12));widget(a.time_input,"結束").set_value(time(14));widget(a.selectbox,"行程內容").set_value("餐飲");widget(a.button,"開始規劃").click().run(timeout=20)
+    self.assertFalse(a.exception)
+    headings=[x.value for x in a.markdown]
+    parent=next(i for i,x in enumerate(headings) if "Agent 已選擇並授權 `search_places`" in x)
+    child=next(i for i,x in enumerate(headings) if "工具內部來源：`google_places_search`" in x)
+    self.assertLess(parent,child);self.assertTrue(any("交由本機排程驗證" in x.value for x in a.caption))

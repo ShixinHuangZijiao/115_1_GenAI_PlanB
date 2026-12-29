@@ -440,7 +440,15 @@ if "active_answer" in st.session_state:
         for u in result["unknowns"]:
             if "網路找到" in u or "官方網站即時補查" in u:st.write("• "+u)
         for j,t in enumerate(active["trace"],1):
-            st.markdown(f"**{j}. {t['name']} — {t['status']}**")
+            if t.get("origin")=="agent_function_call" and t.get("authorized"):
+                st.markdown(f"**{j}. Agent 已選擇並授權 `{t['name']}`（第 {t['agent_round']} 次決策）**")
+                st.caption("工具結果（非 Google 獨立來源）：「"+t["status"]+"」" if t["name"]=="search_places" and active["dataset"]=="live" else "工具結果：「"+t["status"]+"」")
+                if t.get("google_local_candidate_count"):
+                    st.caption(f"Google Places 另取得 {t['google_local_candidate_count']} 筆候選；{t['google_local_eligible_count']} 筆初步符合條件，交由本機排程驗證。非整體行程已完成，也不代表確認空位。")
+            elif "parent_agent_round" in t:
+                st.markdown(f"**{j}. ↳ 工具內部來源：`{t['name']}` — {t['status']}**")
+                st.caption(f"由第 {t['parent_agent_round']} 次 Agent 決策觸發，非額外的 Agent 工具呼叫。")
+            else:st.markdown(f"**{j}. {t['name']} — {t['status']}**")
             st.json(t,expanded=False)
         export=acceptance_export(active)
         if export is not active:st.caption("Google Maps 資料僅供當前畫面，不匯出原始地點內容。")

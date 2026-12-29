@@ -742,8 +742,9 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             fingerprint=(name,json.dumps(actual,sort_keys=True,ensure_ascii=False))
             if fingerprint in seen:return safe_partial("偵測到重複工具呼叫")
             seen.add(fingerprint);calls[name]+=1
-            entry={"name":name,"arguments":actual,"status":"running","results":{},"origin":"agent_function_call"}
+            entry={"name":name,"arguments":actual,"status":"running","results":{},"origin":"agent_function_call","agent_round":agent_rounds,"authorized":True}
             trace.append(entry)
+            children_start=len(trace)
             try:
                 if dataset=="live":
                     if name=="get_weather":
@@ -758,6 +759,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             except (ValueError,TypeError,KeyError) as ex:
                 reason="工具參數超出規範："+str(ex)
                 result={"status":"invalid","results":[],"reason":reason}
+            for child in trace[children_start:]:child["parent_agent_round"]=agent_rounds
             entry.update(status=result["status"],results=result)
             if actual!=args:entry["model_arguments"]=args;entry["parameter_note"]="已依使用者原始條件校正參數"
             if name=="get_weather":weather=result
@@ -765,7 +767,11 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             messages.extend(output)
             model_result=result
             if name=="search_places" and google_pool:
-                model_result={**result,"private_google_candidate_count":sum((p.get("category")=="餐飲")== (actual["category"]=="餐飲") for p in google_pool.values()),"note":"Google Maps 地點資料僅供本機程式排程；此處只提供數量與非 Google 工具結果。"}
+                google_count=sum((p.get("category")=="餐飲")== (actual["category"]=="餐飲") for p in google_pool.values())
+                eligible_count=sum(google_row(p) for p in eligible_rows("餐飲" if actual["category"]=="餐飲" else "休閒"))
+                entry["google_local_candidate_count"]=google_count
+                entry["google_local_eligible_count"]=eligible_count
+                model_result={**result,"private_google_candidate_count":google_count,"private_google_eligible_count":eligible_count,"note":"Google Maps 地點資料僅供本機程式排程；此處只提供數量與非 Google 工具結果。不代表整體時間或預算已通過。"}
             messages.append({"type":"function_call_output","call_id":_attr(c,"call_id"),"output":json.dumps(model_result,ensure_ascii=False)})
         except Exception:
             if entry is not None and entry.get("status")=="running":entry.update(status="unavailable",results={"status":"unavailable","results":[]})
