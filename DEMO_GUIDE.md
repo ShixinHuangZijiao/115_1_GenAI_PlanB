@@ -46,6 +46,6 @@
 
 ## 9:00–10:00｜文件及結語（SPEC #8）
 
-GitHub 公開 Repo：https://github.com/ShixinHuangZijiao/115_1_GenAI_PlanB 。展示 `SPEC.md`、`README.md`、`期末驗收表.md`、`AI使用紀錄.md` 及 `questions.json`。已確認獨立瀏覽器可開公開網站且沒有測試碼不能送 API；獨立未登入瀏覽器的正常／多步／失敗真實 API 全流程仍待驗收，不能冒稱完成。現場所示授權雲端測試可補證據。
+GitHub 公開 Repo：https://github.com/ShixinHuangZijiao/115_1_GenAI_PlanB 。展示 `SPEC.md`、`README.md`、`期末驗收表.md`、`AI使用紀錄.md` 及 `questions.json`。已於 21:50–21:53 在全新獨立、未登入擁有者帳號的雲端 Chrome 完成測試碼授權、初始 A320、客滿重排 B350、預算100無方案三次真實 OpenAI 任務（累計6模型、3/20規劃、Google0）。這與先前 #2 授權雲端多工具驗收共同構成雲端操作證據；固定資料仍是虛構。第7項 API 故障與超限以離線模擬驗證，不冒稱正式服務故障已測。
 
 結語：Agent 選工具，Python 驗證資料，找不到合格方案就說不知道；行程改變後保留仍有效項目，避免假造資料。這不是訂位平台或精確導航，不承諾即時空位。實際費用依選用模型與服務計價，README 有使用 token 的示意成本。
