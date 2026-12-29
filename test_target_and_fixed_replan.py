@@ -55,6 +55,18 @@ class ExactTargetTests(unittest.TestCase):
     def test_prior_refresh_failure_distinguished(self):
         r,old=self.run_case(180,True);p=r["result"]
         self.assertFalse(p["targeted_replan_ok"]);self.assertIn("原地點",p["targeted_failure_reason"]);self.assertIn(old["itinerary"][2]["place_id"],p["targeted_unverified_prior"])
+    def test_streamlit_overbudget_target_preserves_old_and_shows_opt_in_amount(self):
+        q,old,a,b,new,refresh,raw_by_id=self.fixture(250)
+        old_req=q|{"meal_preferences":{},"exclude_ids":[],"event":"無"}
+        google=[normalize(x,old_req,["中正區"],"餐飲" if i<2 else "休閒") for i,x in enumerate(raw_by_id.values())]
+        old_answer={"result":old,"trace":[],"model_calls":0,"tool_calls":0,"tokens":{"input":0,"output":0},"dataset":"live","web_actions":0,"google_calls":0,"google_evidence":google}
+        f=RouteFake()
+        def details(url,**kw):return SimpleNamespace(status_code=200,json=lambda:raw_by_id[url.rsplit("/",1)[1]])
+        with patch.dict(os.environ,ENV),patch.dict(sys.modules,{"openai":SimpleNamespace(OpenAI=lambda **kw:f)}),patch("google_places.httpx.post",return_value=fake_http([new])),patch("google_places.httpx.get",side_effect=details):
+            app=init();app.session_state["active_answer"]=old_answer;app.session_state["active_request"]=old_req;app.run()
+            widget(app.text_input,"想更換哪一餐？").set_value("我午餐想換成日式料理，其他行程保持不變。");widget(app.button,"只更新這一餐").click().run(timeout=20)
+        self.assertFalse(app.exception);self.assertEqual(app.session_state["active_answer"]["result"]["itinerary"],old["itinerary"]);self.assertTrue(any("NT$ 200" in x.value for x in app.caption));self.assertTrue(any("NT$ 650" in x.value and "未自動放寬" in x.value for x in app.info))
+
 
 class FixedTimeTests(unittest.TestCase):
     def test_visible_dry_rain_and_time_shortening(self):

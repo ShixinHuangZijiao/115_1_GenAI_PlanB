@@ -113,7 +113,8 @@ def normalize(p,req,scope,category,now=None):
         elif types.intersection(OUTDOOR):cat="戶外休閒";indoor=False
         elif subtype_tags and "戶外公園景點" not in subtype_tags:cat="室內休閒";indoor=True
         else:return None
-    if not indoor and (district!=req["district"] or req.get("rain_active") or req.get("event")=="下雨" or "室內" in req.get("notes","")):return None
+    from day_plan import indoor_required
+    if not indoor and (district!=req["district"] or indoor_required(req)):return None
     try:windows,hours,regular=_hours(p,req["date"],now)
     except (ValueError,TypeError,OverflowError):windows,hours,regular=[], "Google Maps 營業時間未知",True
     lo,hi=_price(p)

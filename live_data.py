@@ -335,7 +335,8 @@ def candidate_fits(p,req):
     if p.get("district")!=req["district"] and (not req.get("allow_nearby") or p.get("category")=="戶外休閒"):return False
     if not time_fits(p,req):return False
     if p.get("category")=="餐飲" and (price is None or price>req["budget_per_person"]):return False
-    if p.get("category")=="戶外休閒" and (req.get("rain_active") or req.get("event")=="下雨" or "室內" in req.get("notes","")):return False
+    from day_plan import indoor_required
+    if p.get("category")=="戶外休閒" and indoor_required(req):return False
     from leisure import fits
     from meal_style import fits as cuisine_fits
     return fits(p,req) and cuisine_fits(p,req)

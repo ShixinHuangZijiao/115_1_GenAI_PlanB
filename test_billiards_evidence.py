@@ -43,3 +43,13 @@ class BilliardsTests(unittest.TestCase):
     with patch("official_live.fetch_text",return_value=text) as get,patch("google_places.httpx.post",return_value=fake_http([])):
         r=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
     get.assert_called_once_with(DAAN_BILLIARDS);self.assertEqual(len(r["result"]["itinerary"]),1);self.assertEqual(r["result"]["itinerary"][0]["estimated_cost_per_person"],100);self.assertEqual([t["name"] for t in r["trace"]][0],"search_places")
+ def test_discovery_then_exact_independent_tariff_recheck(self):
+    q=self.q(allow_nearby=False)
+    v=venue(name="合成撞球館",address="臺北市中正區測試路8號",category="室內休閒",date=q["date"],type_source_url="https://example.org/venue",type_evidence="合成撞球館提供撞球活動",price_source_url=None,price=None,price_evidence="",hours_evidence="每日18:00–22:00",windows=[{"start":"18:00","end":"22:00","last_entry":"22:00"}])
+    tariff=v|{"price_source_url":"https://example.org/menu","price":200,"price_evidence":"收費標準 每桌每小時200元，無低消","fee_unit":"per_table_hour","fee_rate":200,"fee_extra":0,"fee_scope":"all_days","activity_minutes":120}
+    f=Fake([places("室內休閒",district="中正區"),search_response([v]),search_response([tariff]),final([])])
+    with patch("official_live.discover_official",return_value={"status":"not_applicable","places":[],"sources":{},"retrieved_at":"stamp"}):
+        result=run_agent(f,"mock",q,dataset="live",round_budget=14)
+    self.assertEqual(len(result["result"]["itinerary"]),1,result["result"]);self.assertEqual(result["result"]["itinerary"][0]["estimated_cost_per_person"],200)
+    self.assertEqual(result["result"]["outcome"],"conditional");self.assertIn("指定撞球場館費率複核",f.requests[2]["input"]);self.assertIn(v["source_url"],f.requests[2]["input"])
+    self.assertTrue(any(t.get("arguments",{}).get("stage")=="billiards_tariff_recheck" for t in result["trace"]))

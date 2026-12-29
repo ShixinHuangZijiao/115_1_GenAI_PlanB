@@ -222,6 +222,10 @@ def verify(plan, req, evidence, weather, previous):
             issues.append(p["name"]+"：時間格式錯誤或超出行程");continue
         if req.get("adaptive_search") and _minutes(e)-_minutes(s)<(45 if p["category"]=="餐飲" else 30):
             issues.append(p["name"]+"：停留時間不足");continue
+        if p["category"]=="餐飲" and not day_plan.meal_in_required_window(req,s,e):
+            issues.append(p["name"]+"：未落於指定餐別時段");continue
+        if req.get("adaptive_search") and any(_minutes(s)<b and a<_minutes(e) for a,b in day_plan.requested_free_windows(req)):
+            issues.append(p["name"]+"：重疊使用者指定自由時段");continue
         if not normal_open(p,req["date"],s,e):
             issues.append(p["name"]+"：營業時間無法核對");continue
         from meal_style import fits as cuisine_fits,meal_label
@@ -313,7 +317,7 @@ def repair_live_plan(verified, req, evidence, weather, previous, fresh_avoid_ids
             cat=p.get("category")
             if not cat or p["id"] in req["exclude_ids"] or (cat=="餐飲")!=(category=="餐飲"):continue
             if p.get("source_kind")=="live_web" and p.get("district")!=req["district"] and (not req.get("allow_nearby") or cat=="戶外休閒"):continue
-            if category=="休閒" and ("室內" in req.get("notes","") or (req["event"]=="下雨" or req.get("rain_active",False))) and cat=="戶外休閒":continue
+            if category=="休閒" and day_plan.indoor_required(req) and cat=="戶外休閒":continue
             price=p.get("price_max")
             from leisure import fits
             if not fits(p,req):continue

@@ -4,7 +4,7 @@ from unittest.mock import patch
 from test_live import request,venue,SOURCES
 from test_google_places import raw_place,fake_http,FAKE_KEY
 from google_places import normalize,query_text
-from leisure import fits,fee_status,total_fits
+from leisure import fits,fee_status,total_fits,tags
 from live_data import parse_results,candidate_fits
 from agent import run_agent,validate_request
 from test_agent import Fake,places,final
@@ -23,9 +23,9 @@ class LeisureTests(unittest.TestCase):
     q=request(adaptive_search=True,leisure_types=["撞球"])
     base=venue(name="測試撞球館",category="室內休閒",price=None,price_evidence="",type_source_url="https://example.org/venue",type_evidence="提供撞球桌供顧客使用")
     rows,_=parse_results({"places":[base]},SOURCES,q,"stamp")
-    self.assertTrue(fits(rows[0],q))
+    self.assertIn("撞球",tags(rows[0]));self.assertFalse(fits(rows[0],q)) # identity confirmed, tariff unknown, still a candidate only
     rows,_=parse_results({"places":[base|{"type_source_url":"https://fake.invalid/none"}]},SOURCES,q,"stamp")
-    self.assertFalse(fits(rows[0],q))
+    self.assertNotIn("撞球",tags(rows[0]));self.assertFalse(fits(rows[0],q))
  def test_free_requires_evidence(self):
     q=request(adaptive_search=True,leisure_spending="免費限定")
     g=normalize(raw_place(typ="museum",lo=0,hi=0,priceLevel="PRICE_LEVEL_FREE"),q,["文山區"],"休閒")
