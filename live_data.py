@@ -228,7 +228,7 @@ def fetch_public_web(client,model,req,previous_names=(),category="餐飲"):
     if previous_names:query["previous_places"]=list(previous_names)[:8]
     if req.get("notes"):query["preferences"]=req["notes"]
     if req.get("exclude_names"):query["exclude_places"]=req["exclude_names"]
-    schema_places='{"places":[{"name":"","address":"","category":"餐飲","indoor":true,"date":"YYYY-MM-DD","source_url":"","hours_source_url":"","hours_evidence":"","windows":[{"start":"18:00","end":"21:00","last_entry":"20:00"}],"price_source_url":"","price":null,"price_evidence":"","type_source_url":"","type_evidence":"","fee_unit":null,"fee_rate":null,"fee_extra":0,"activity_minutes":null,"session_date":null,"session_start":null,"session_end":null,"session_source_url":null,"session_evidence":""}],"parking":[]}'
+    schema_places='{"places":[{"name":"","address":"","category":"餐飲","indoor":true,"date":"YYYY-MM-DD","source_url":"","hours_source_url":"","hours_evidence":"","windows":[{"start":"18:00","end":"21:00","last_entry":"20:00"}],"price_source_url":"","price":null,"price_evidence":"","type_source_url":"","type_evidence":"","fee_unit":null,"fee_rate":null,"fee_extra":0,"fee_scope":null,"fee_date":null,"activity_minutes":null,"session_date":null,"session_start":null,"session_end":null,"session_source_url":null,"session_evidence":""}],"parking":[]}'
     schema_park='{"places":[],"parking":[{"name":"","address":"","date":"YYYY-MM-DD","source_url":"","hours_source_url":"","hours_evidence":"","windows":[{"start":"00:00","end":"24:00","last_entry":"24:00"}],"price_source_url":"","hourly":null,"unit_minutes":null,"uniform_rate":false,"price_evidence":""}]}'
     scope={"餐飲":"只查實際餐廳！不要搜尋景點或停車場。至少找 4 家符合每人預算的不同平價餐廳，優先有公開完整主餐價格與官方分店營業時間的連鎖或獨立餐廳（牛肉麵、丼飯、拉麵、咖哩、平價火鍋等），避免高價餐酒館及無菜單餐廳。針對每家查一份適用指定時段的完整主餐（並明確列出名稱與單價）、必要服務費、營業時段。絕不能用低消、平均消費、下午茶、飲料、沙拉或加購組合替代主餐價格；不確定就 null。即使價格不明仍回傳地點名稱及地址、可核對來源。category 一律餐飲。","休閒":"只查休閒景點，不要查餐廳或停車。優先查詢指定結束時間之前仍營業的具體室內景點、展覽、書店、遊樂場、電影場所、商場；地下街僅為備援，搜尋具體機構的官方營業時間；晚間行程不要回傳下午休館的博物館。若商場/書店一般公共區免門票，需查公開入場證據，不包含購物或付費設施。沒有明確門票資料時，查證其商場／書店身份，系統可另作不購物的條件式預算估算；請勿把商品售價當門票，也不要猜免費。若費用來源不足但時間明確，仍列候選並標註價格未知。如需求與天氣允許也可回傳戶外。category 填室內休閒或戶外休閒。提供門票或明確免費證據。","停車":"只查汽車停車場的官方費率與營運時段，勿查餐廳或景點。費率若非整段一致不可聲稱 uniform_rate；未明示計費單位填 null。"}[category]
     if targets and category=="休閒":scope=scope.replace("優先查詢指定結束時間之前仍營業的","分別查白天與晚間時段的").replace("晚間行程不要回傳下午休館的博物館。","白天可安排下午休館的博物館，晚間安排仍營業的不同景點。")
@@ -241,6 +241,14 @@ def fetch_public_web(client,model,req,previous_names=(),category="餐飲"):
             scope="只查指定行政區內具體電影院／影城、桌遊店、電子遊樂場、VR 娛樂、劇場等室內娛樂設施。不得回傳商場、地下街、百貨、書店或購物區本身，即使其內有娛樂設施；必須回傳實際付費娛樂店名和地址。優先從官方票價、活動費率、營業時間、當日節目場次查證，分下午與晚間、深夜時段，夜間必須有仍營業候選。每人休閒預算為所有活動合計，查找可用固定或按小時計價、至少30分鐘的可負擔體驗。只用有來源的實際每人票價/費率：fee_unit 為 per_person_hour／per_person_session／per_person_ticket；fee_rate 原始單價，fee_extra 必要費用，activity_minutes 具體活動時間，price 為該時長每人完整計費合計。原文必須含價格、每人計價方式，按小時以整小時上限估算；套票需含對應分鐘數。影城須找到指定日期場次開始、結束時間或片長、session_source_url 與 session_evidence。未找到具體活動時長或票價回 null，未找到指定場次不可猜。只查該場館能實際提供的活動，不以起價、零售消費或最低代幣單價當整段費用。若為親子專用場所需確認參加者資格；無證據不要當成人可用。"
     if category=="休閒":scope+=" 如有指定活動類型，不得改成其他類型。type_evidence 填來源實際可核對的活動類型原文、type_source_url 填該來源；不確定留空。免費需明示免門票；明確一般公共商場／書店等可列不購物條件式估算，但不宣稱已證實免費；付費需明示票價/活動費，其他未知不可視為免費。指定休閒預算獨立於餐費。"
     if category=="休閒" and entertainment_only(req):scope+=" 每次優先只回傳最多3個證據齊全的場館；指定日期場次證據須寫日期和開始時間、結束時間或片長。"
+    if category=="休閒":
+        from leisure import billiards_only
+        if billiards_only(req):
+            term="撞球館 撞球室 司諾克 美式花式 撞球每桌每小時 費率 收費標準 營業時間 跨年假日"
+            scope="只查真正撞球館或運動中心撞球室，勿混同桌球館、商場、保齡球、餐廳。先找場館名稱、完整地址與官網／公開場館資料；即使費率或營業時間缺漏，也回傳實際候選，不得為湊數捏造。定向查其現行費率表、明確每桌／每人、每小時／每分鐘計費，日期適用範圍、特別營業／公休日及必收費用。fee_unit 僅 per_table_hour、per_table_minute、per_person_hour、per_person_minute；fee_rate 原公告單價，fee_extra 必收額外費用（同計費對象），未知不填。fee_scope 為 all_days（明示一般公開收費標準／每日一致，不能是平日限定）或 date（fee_date 明示指定日期適用），不明留 null；不得猜國定假日或跨年是否使用普通價。activity_minutes 明確規劃 30–180 分鐘且在使用者時段內；原文必須證明價格、計費單位及適用範圍。每桌費只可在一人或兩人共享一桌時估算每人分攤；球具、入場低消、必收費用未知不能稱已確認完整總價。不用商品消費區間、會員、優惠、起價或押金替代票價。hours_evidence 填當日公告或一般營業時段及特別日期限制，無證據留空；不把一般營業當特殊日保證。price 欄由程序重算，不要猜。category 填室內休閒，type_evidence 及 type_source_url 須明確撞球證據。"
+            if req.get("retry_focus"):
+                scope+=" 此輪只針對補查目標中已從獨立來源發現的場館，逐一查官網／收費表、地址、日期與時段；優先使用前次公開來源 URL，沒有資料仍保留名稱及來源，勿把其他場館價格套用。"
+
     if req.get("preserve_only"):
         # Only independent public venues already selected by the user are rechecked.
         query.pop("required_time_slots",None)

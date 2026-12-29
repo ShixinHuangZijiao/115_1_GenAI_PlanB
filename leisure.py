@@ -11,9 +11,12 @@ SUBTYPES={
 }
 PREFERENCES=("不限","免費限定","付費活動")
 ENTERTAINMENT="其他室內娛樂"
+BILLIARDS="撞球"
 ENTERTAINMENT_QUERIES={"cinema":"電影院 影城 電影場次 全票票價","games":"桌遊店 電子遊樂場 VR 虛擬實境 每人活動費率","late":"夜間 電影院 電玩遊戲場 桌遊 KTV 深夜營業 票價 每小時"}
 def entertainment_only(req):return selected(req)==[ENTERTAINMENT]
 def is_entertainment(p):return ENTERTAINMENT in tags(p)
+def billiards_only(req):return selected(req)==[BILLIARDS]
+def is_billiards(p):return BILLIARDS in tags(p)
 
 def fee_amount_present(amount,text):
     if type(amount) not in (int,float) or amount<0:return False
@@ -25,8 +28,69 @@ def duration_present(minutes,text):
     if minutes%60==0 and re.search(r"(?<!\d)"+str(minutes//60)+r"\s*(?:小時|hr|hour)",text,re.I):return True
     return False
 
+def billiards_fee(row,raw,req):
+    """Conservative billiards rental calculation from independently cited tariff evidence.
+
+    One table is an explicit two-player assumption only. Unknown scope, discounts,
+    holiday surcharges, required extras and ambiguous prices never become verified.
+    """
+    import math
+    from datetime import date
+    from tools import _minutes
+    p=dict(row,price_min=None,price_max=None,activity_fee_verified=False,activity_fee_reason="撞球費率、計費單位或適用時段未核實")
+    basis=row.get("price_basis","");unit=raw.get("fee_unit");rate=raw.get("fee_rate");extra=raw.get("fee_extra",0);minutes=raw.get("activity_minutes")
+    scope=raw.get("fee_scope");people=req.get("people");tariff_date=raw.get("fee_date")
+    if not row.get("price_source_url") or not basis:return p
+    # Do not use membership, promotional or starting prices, or ignore compulsory extras.
+    if re.search(r"起價|起跳|元起|優惠價|會員價|會員限定|最低起|費用另計|加價未|另加費用|未含必要|球具另計|低消另計|未確認|價格未知|押金.*未核|低消未",basis):return p
+    if extra==0 and re.search(r"另加|另收|外加|加價|加收|服務費|低消|清潔費|租借費",basis) and not re.search(r"已含|免收|無低消|不另收|不另加|免費|不含可選",basis):return p
+    try:
+        requested=_minutes(req["end_time"])-_minutes(req["start_time"])
+        target=date.fromisoformat(req["date"])
+    except (ValueError,TypeError):return p
+    def exact_amount(amount):
+        return type(amount) in (int,float) and math.isfinite(amount) and bool(re.search(r"(?<![\d.])"+re.escape(f"{amount:g}")+r"\s*(?:元|NT\$|塊|/|／)|(?:NT\$|NTD|\$)\s*"+re.escape(f"{amount:g}")+r"(?![\d.])",basis,re.I))
+    if not (type(rate) in (int,float) and math.isfinite(rate) and 0<rate<=15000 and exact_amount(rate) and type(extra) in (int,float) and math.isfinite(extra) and 0<=extra<=15000 and (extra==0 or exact_amount(extra)) and type(minutes)==int and 30<=minutes<=min(180,requested) and type(people)==int and people>=1):return p
+    dated=target.isoformat() in basis or bool(re.search(r"(?<!\d)0?"+str(target.month)+r"[/月.-]0?"+str(target.day)+r"(?:日|\b)",basis))
+    # Unlike ordinary weekday prices, explicit daily/unqualified public tariff or a date-specific price is usable. No holiday classification guess.
+    if scope=="date":
+        if tariff_date!=req["date"] or not dated:return p
+    elif scope=="all_days":
+        if not re.search(r"每日|全日|全時段|一般收費|收費標準|統一收費|平假日相同|平假日均",basis):return p
+        if re.search(r"平日|假日|週末|國定假日|跨年|特殊日|活動日",basis) and not re.search(r"平假日(?:相同|均)|假日(?:同價|相同)|不分平假日",basis):return p
+    else:return p
+    per_table=bool(re.search(r"每(?:桌|檯|台)|[/／](?:桌|檯|台)|(?:桌|檯|台)費",basis))
+    per_person=bool(re.search(r"每人|單人|一人|每位|一位|個人",basis))
+    hour=bool(re.search(r"每小時|[/／]小時|每.{0,8}60\s*分鐘",basis))
+    minute=bool(re.search(r"每分鐘|[/／]分鐘|[/／]分(?!鐘)",basis))
+    if unit in ("per_table_hour","per_table_minute") and per_table and not per_person:
+        # Two people may share one table for a two-player match; larger groups need a verified table capacity and are not split automatically.
+        if people>2:return p
+        if extra and not re.search(r"每桌[^。；]{0,20}(?:加收|另收|必要費)|每檯[^。；]{0,20}(?:加收|另收|必要費)",basis):return p
+        if unit=="per_table_hour" and hour:total=math.ceil(minutes/60)*rate+extra
+        elif unit=="per_table_minute" and minute:total=minutes*rate+extra
+        else:return p
+        per=math.ceil(total/people);description=f"一桌供 {people} 人球局，{minutes} 分鐘，共估 NT$ {math.ceil(total)}，平均每人 NT$ {per}；分攤為預算假設"
+    elif unit in ("per_person_hour","per_person_minute") and per_person and not per_table:
+        if unit=="per_person_hour" and hour:per=math.ceil(math.ceil(minutes/60)*rate+extra)
+        elif unit=="per_person_minute" and minute:per=math.ceil(minutes*rate+extra)
+        else:return p
+        description=f"每人 {minutes} 分鐘費用估 NT$ {per}"
+    else:return p
+    # Validate independently cited operating window and ensure the scheduled price applies throughout.
+    if not row.get("schedule_windows") or not row.get("hours_source_url"):return p|{"activity_fee_reason":"撞球費率可算，但日期及營業時段未核實"}
+    if not any(min(_minutes(req["end_time"]),24*60 if b=="24:00" else _minutes(b))-max(_minutes(req["start_time"]),_minutes(a))>=minutes for a,b,_ in row["schedule_windows"]):return p|{"activity_fee_reason":"營業時段不足以容納所選撞球時長"}
+    # For date-specific hours the evidence must actually state the date; otherwise mark ordinary schedule, not special-date confirmation.
+    hours=row.get("opening_hours") or ""
+    hour_mentions={f"{int(a):02d}:{b}" for a,b in re.findall(r"(?<!\d)([0-2]?\d)[:：]([0-5]\d)",hours)}
+    if not any(a in hour_mentions and b in hour_mentions for a,b,_ in row["schedule_windows"]):return p|{"activity_fee_reason":"營業時段未見明確來源起訖"}
+    regular=not (target.isoformat() in hours or bool(re.search(r"(?<!\d)0?"+str(target.month)+r"[/月.-]0?"+str(target.day)+r"(?:日|\b)",hours)))
+    price_note=basis+"；"+description+"。公告收費與空桌、球具／押金、特殊日期變動仍需現場確認。"
+    return p|{"price_min":per,"price_max":per,"price_basis":price_note,"admission_paid":True,"activity_minutes":minutes,"activity_fee_verified":True,"activity_fee_reason":"公開費率計算；特殊日期及空桌待確認","regular_hours_only":regular}
+
 def activity_fee(row,raw,req,sources,match_source):
     """Require a concrete activity tariff and duration. Google typical spend is not an admission quote."""
+    if is_billiards(row):return row if row.get("admission_free") is True else billiards_fee(row,raw,req)
     if not is_entertainment(row):return row
     import math
     from tools import _minutes
@@ -104,11 +168,13 @@ def constraint_reason(p,req):
     chosen=selected(req)
     if chosen and not set(chosen).intersection(tags(p)):return "活動類型未符合或尚未核對"
     pref=req.get("leisure_spending","不限"); status=fee_status(p); cap=req.get("leisure_budget")
+    if is_billiards(p) and status!="free" and not p.get("activity_fee_verified"):
+        return p.get("activity_fee_reason") or "撞球費率、計費單位及適用時段未核實；請核對場地收費表、球具費及營業時間"
     if pref=="免費限定" and status not in ("free","browse_estimate"):return "未有明確免費入場證據，且不是可按不購物估算的公共瀏覽活動"
     if pref=="付費活動" and status not in ("paid","paid_unknown"):return "未有付費活動證據"
     if p.get("activity_session_unknown"):return "票價有資料，但指定日期場次及時長未確認"
     if cap is not None and (p.get("price_max") is None or status=="unknown"):return "活動費用未查到，不能確認符合每人 NT$ "+str(cap)+" 上限"
-    if cap is not None and is_entertainment(p) and p.get("retrieval_method")=="google_places" and status!="free":return "Google 消費區間不是實際票價／活動費，尚未核對上限"
+    if (is_entertainment(p) and cap is not None or is_billiards(p)) and p.get("retrieval_method")=="google_places" and status!="free":return "Google 消費區間不是實際票價／活動費，尚未核對上限"
     if cap is not None and p["price_max"]>cap:return "活動費用 NT$ "+str(p["price_max"])+" 超過每人 NT$ "+str(cap)+" 上限"
     return None
 

@@ -13,7 +13,8 @@ MALL="https://www.tcma.gov.taipei/News_Content.aspx?n=0D4E37187A7154F0&s=3CDB32A
 Q_STORES={k:"https://www.chientu.com.tw/page/store/show.aspx?lang=TW&num="+n for k,n in {"中正區":"6","文山區":"63","新店區":"11"}.items()}
 Q_MENU="https://www.chientu.com.tw/page/news/show.aspx?lang=TW&num=1561&page=1"
 SIX="https://6orientalsavor.com/"
-ALLOWED={Y_STORES,Y_MENU,MALL,Q_MENU,SIX,*Q_STORES.values()}
+DAAN_BILLIARDS="https://www.daansports.com.tw/zh_TW/stadiums/node/1573724151001"
+ALLOWED={Y_STORES,Y_MENU,MALL,Q_MENU,SIX,DAAN_BILLIARDS,*Q_STORES.values()}
 
 def fetch_text(url):
     if url not in ALLOWED:raise ValueError("unapproved direct source")
@@ -128,6 +129,35 @@ def mall_rows(text,req,stamp):
     if name in req.get("exclude_names",[]) or address in req.get("exclude_names",[]) or identity(name,address) in req["exclude_ids"]:return []
     return [{"id":identity(name,address),"district":req["district"],"name":name,"address":address,"category":"室內休閒","indoor":True,"price_min":0,"price_max":0,"admission_free":False,"browse_assumption":True,"leisure_subtypes":["商圈百貨與書店"],"price_basis":"市府資料為地下商場；僅安排步行逛街、不購物或使用付費設施的預算估計 0 元。特定活動、購物另計。","source_url":MALL,"hours_source_url":MALL,"price_source_url":MALL,"source_ids":[identity(name,address)],"source_kind":"live_web","retrieval_method":"official_http","checked_at":stamp,"schedule_date":req["date"],"schedule_windows":[[start,end,end]],"opening_hours":hours[1],"availability":"unknown"}]
 
+def daan_billiards_rows(text,req,stamp):
+    """Parse only present venue-owned rate/hours. One table, two players; no reservation assurance."""
+    from leisure import billiards_fee,fits,billiards_only
+    from live_data import NEARBY_DISTRICTS
+    import math
+    if not billiards_only(req) or req.get("people") not in (1,2):return []
+    if req["district"]!="大安區" and (not req.get("allow_nearby") or "大安區" not in NEARBY_DISTRICTS.get(req["district"],())):return []
+    # Source announces Lunar New Year closures. Avoid its possible period absent dated holiday evidence.
+    target=datetime.fromisoformat(req["date"])
+    if target.month in (1,2) and (target.month==2 or target.day>=20):return []
+    rate=re.search(r"收費標準\s*(\d{1,4})\s*元\s*[/／]\s*小時\s*[/／]\s*[檯桌]",text)
+    hours=re.search(r"撞球室[\s\d\-–]*Billiard Room[\s\d\-–]*開放時間\s*[:：]\s*(\d{1,2}:\d{2})\s*[-~～–]\s*(\d{1,2}:\d{2})",text,re.I)
+    address=re.search(r"(?:臺|台)北市大安區辛亥路三段\d+號",text)
+    if not all((rate,hours,address)) or not re.search(r"單次預約以1小時\(整點\)為單位",text) or "使用前30分鐘" not in text:return []
+    def normalize(v):a,b=v.split(":");return f"{int(a):02d}:{b}"
+    a,b=map(normalize,hours.groups());start=max(_minutes(a),math.ceil((_minutes(req["start_time"])+30)/60)*60);end=min(_minutes(b),_minutes(req["end_time"]));cost=int(rate[1])
+    if cost<=0:return []
+    cap=req.get("leisure_budget")
+    length=min(180,((end-start)//60)*60)
+    if cap is not None:length=min(length,(int(cap*req["people"]//cost))*60)
+    if length<60:return []
+    exact=f"{start//60:02d}:{start%60:02d}";pid=identity("大安運動中心撞球室",address[0]);
+    if pid in req.get("exclude_ids",[]) or address[0] in req.get("exclude_names",[]) or "大安運動中心撞球室" in req.get("exclude_names",[]):return []
+    row={"id":pid,"district":"大安區","name":"大安運動中心撞球室","address":address[0],"category":"室內休閒","indoor":True,"price_min":None,"price_max":None,"price_basis":rate[0],"source_url":DAAN_BILLIARDS,"hours_source_url":DAAN_BILLIARDS,"price_source_url":DAAN_BILLIARDS,"source_ids":[pid],"source_kind":"live_web","retrieval_method":"official_http","checked_at":stamp,"schedule_date":req["date"],"schedule_windows":[[a,b,b]],"opening_hours":f"撞球室開放時間 {a}–{b}；整點預約、使用前30分鐘報到；除夕、初一休館，臨時公告另核","availability":"unknown","leisure_subtypes":["撞球"],"admission_free":False,"admission_paid":True}
+    row=billiards_fee(row,{"fee_unit":"per_table_hour","fee_rate":cost,"fee_extra":0,"fee_scope":"all_days","activity_minutes":length},req)
+    if not row.get("activity_fee_verified") or not fits(row,req):return []
+    row.update(activity_exact_start=exact,price_basis=row["price_basis"]+"；依場館整點預約單位，已在行程前留30分鐘報到；請先確認是否有空桌，沒有完成預約。")
+    return [row]
+
 def discover_official(req,category):
     stamp=datetime.now(TAIPEI).isoformat(timespec="seconds")
     sources={}
@@ -151,6 +181,14 @@ def discover_official(req,category):
             try:rows.extend(parse())
             except (ValueError,KeyError,TypeError):pass
         return {"status":"ok" if rows else ("insufficient" if sources else "unavailable"),"places":rows,"sources":sources,"retrieved_at":stamp}
+    from leisure import billiards_only
+    from live_data import NEARBY_DISTRICTS
+    if category=="休閒" and billiards_only(req) and (req["district"]=="大安區" or req.get("allow_nearby") and "大安區" in NEARBY_DISTRICTS.get(req["district"],())):
+        try:
+            text=fetch_text(DAAN_BILLIARDS);sources={DAAN_BILLIARDS:"大安運動中心官方撞球室收費及開放時間"}
+            rows=daan_billiards_rows(text,req,stamp)
+            return {"status":"ok" if rows else "insufficient","places":rows,"sources":sources,"retrieved_at":stamp}
+        except (httpx.HTTPError,ValueError,KeyError,TypeError):return {"status":"unavailable","places":[],"sources":sources,"retrieved_at":stamp}
     if category=="休閒" and req["district"]=="中正區" and (not req.get("leisure_types") or "商圈百貨與書店" in req["leisure_types"]):
         try:
             text=fetch_text(MALL);sources={MALL:"臺北市市場處官方台北地下街"}
