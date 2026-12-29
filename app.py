@@ -41,8 +41,10 @@ elif not authorized:st.info("輸入原先設定的測試碼即可啟用真實模
 st.sidebar.caption("本階段保留開發測試保護；資料工具本身不耗用模型額度。")
 st.session_state.setdefault("model_calls",0)
 st.session_state.setdefault("replans",0)
-st.sidebar.write(f"本次連線模型使用：{st.session_state.model_calls}/30")
-st.sidebar.write(f"行程變更：{st.session_state.replans}/5")
+calls_display=st.sidebar.empty()
+calls_display.write(f"本次連線模型使用：{st.session_state.model_calls}/30")
+replans_display=st.sidebar.empty()
+replans_display.write(f"行程變更：{st.session_state.replans}/5")
 st.sidebar.caption("另有本服務程序最多200次模型呼叫的測試上限；重啟會重置，非實際費用硬上限。")
 
 dataset=st.radio("資料模式",["real","demo"],format_func=lambda x:"真實公開資料快照" if x=="real" else "固定驗收資料（虛構）",horizontal=True)
@@ -60,6 +62,7 @@ with st.form("initial"):
     a,b=st.columns(2)
     transport=a.selectbox("交通",["步行","大眾運輸","汽車"])
     parking_budget=b.number_input("停車總費用上限 NT$",0,500,80,step=10)
+    plan_type=st.selectbox("行程內容",["餐飲","休閒","餐飲與休閒"])
     notes=st.text_area("額外需求（選填）",max_chars=200,placeholder="例如想先吃飯，再找室內景點")
     submit=st.form_submit_button("開始規劃",disabled=not authorized or st.session_state.model_calls>=30,type="primary")
 
@@ -84,7 +87,7 @@ def execute(req,data,prior=None):
         st.session_state.model_calls+=used
         release(n,used)
 if submit:
-    req=dict(district=district,date=str(day),start_time=start.strftime("%H:%M"),end_time=end.strftime("%H:%M"),people=int(people),budget_per_person=int(budget),transport=transport,parking_budget=int(parking_budget),notes=notes,event="無",exclude_ids=[])
+    req=dict(district=district,date=str(day),start_time=start.strftime("%H:%M"),end_time=end.strftime("%H:%M"),people=int(people),budget_per_person=int(budget),transport=transport,parking_budget=int(parking_budget),notes=notes,plan_type=plan_type,event="無",exclude_ids=[])
     answer=execute(req,dataset)
     if answer is not None:
         st.session_state.active_request=req
@@ -151,9 +154,16 @@ if "active_answer" in st.session_state:
             left,right=st.columns(2)
             left.write("變更前");left.json(st.session_state.previous_answer["result"])
             right.write("變更後");right.json(result)
+    if result["status"]!="planned" and evidence:
+        with st.expander("已查到的候選資料（不代表已排入行程）"):
+            for p in evidence.values():
+                st.write(p["name"],p.get("price_max",p.get("estimated_total_fee")),"元")
+                if p.get("source_url"):st.link_button("候選資料來源："+p["id"],p["source_url"])
     st.subheader("Agent 工具軌跡")
     st.write(f"模型 {active['model_calls']} 次｜工具 {active['tool_calls']} 次｜Token：輸入 {active['tokens']['input']} / 輸出 {active['tokens']['output']}")
     for j,t in enumerate(active["trace"],1):
         with st.expander(f"{j}. {t['name']} — {t['status']}"):
             st.json(t)
     st.download_button("下載驗收 JSON",data=__import__("json").dumps(active,ensure_ascii=False,indent=2),file_name="plan_b_acceptance.json",mime="application/json")
+calls_display.write(f"本次連線模型使用：{st.session_state.model_calls}/30")
+replans_display.write(f"行程變更：{st.session_state.replans}/5")

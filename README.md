@@ -36,3 +36,6 @@ https://shixin-plan-b-agent.streamlit.app/ 已於 2026-12-29 建置，公開及�
 - 網頁：真實/固定驗收資料、規劃與重規劃、前後方案、各次工具 JSON、token 數、下載驗收 JSON。真實資料仍是快照；即時搜尋是後續擴充，不在這版。
 - 離線測試 `python -B -m unittest -v test_tools test_agent test_app`：34/34 PASS。Agent 使用替身，UI 使用假金鑰、假測試碼，未發出真實模型請求。實際雲端 Agent 驗收尚待測試。
 - `questions.json` 為固定驗收預期，並非已取得模型實測結果。
+
+### 真實驗收問題修正（2026-12-29）
+第一次雲端實測 8 次，4 PASS／4 FAIL。修正查詢條件由原請求校正、真實資料來源與估算費用由程式帶入、缺少必要工具時 bounded guardrail、失敗原因及候選顯示、行程內容選擇。共 42 個離線測試通過；不可視為 42 次真實模型驗收。

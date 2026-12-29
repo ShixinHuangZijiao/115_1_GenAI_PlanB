@@ -59,7 +59,8 @@ class AgentTests(unittest.TestCase):
         self.assertFalse(r["result"]["itinerary"])
     def test_forged_price(self):
         r,_=execute([places(),final([item(cost=1)])])
-        self.assertEqual(r["result"]["status"],"insufficient")
+        self.assertEqual(r["result"]["status"],"planned")
+        self.assertEqual(r["result"]["itinerary"][0]["estimated_cost_per_person"],320)
     def test_invalid_time(self):
         r,_=execute([places(),final([item(start="17:00",end="19:00")])])
         self.assertEqual(r["result"]["status"],"insufficient")
@@ -75,11 +76,11 @@ class AgentTests(unittest.TestCase):
         r,_=execute([response(call("shell",{}))])
         self.assertEqual(r["tool_calls"],0)
     def test_invalid_tool_arguments(self):
-        r,_=execute([places(budget=600)])
-        self.assertIn("規範",r["result"]["stop_reason"])
+        r,_=execute([places(budget=600),final([item()])])
+        self.assertEqual(r["trace"][0]["arguments"]["budget_per_person"],400)
     def test_no_parking_for_walk(self):
-        r,_=execute([park()])
-        self.assertIn("規範",r["result"]["stop_reason"])
+        r,_=execute([park(),final([])])
+        self.assertEqual(r["trace"][0]["status"],"invalid")
     def test_limit(self):
         r,f=execute([weather(),places(),places("室內休閒"),park(),final([item()],dict(parking_id="P2",estimated_total_fee=60,source_ids=["DEMO:P2"]))],req(transport="汽車"))
         self.assertEqual(r["model_calls"],MAX_ROUNDS)
@@ -99,4 +100,49 @@ class AgentTests(unittest.TestCase):
     def test_normal_open(self):
         self.assertTrue(normal_open({"id":"Z-L02"},"2026-12-29","10:00","11:00"))
         self.assertFalse(normal_open({"id":"Z-L02"},"2026-12-28","10:00","11:00"))
+    def test_missing_parking_forced_after_early_final(self):
+        r,f=execute([weather(),places(),final([item()]),park(),final([item()],dict(parking_id="P2",estimated_total_fee=1,source_ids=["bad"]))],req(transport="汽車"))
+        self.assertEqual(f.requests[3]["tool_choice"],{"type":"function","name":"search_parking"})
+        self.assertEqual(r["result"]["status"],"planned")
+        self.assertEqual(r["result"]["parking"]["estimated_total_fee"],60)
+        self.assertEqual(r["result"]["parking"]["source_ids"],["DEMO:P2"])
+    def test_parking_scope_canonicalized(self):
+        wrong=response(call("search_parking",dict(district="文山區",start_time="18:00",end_time="19:00",max_total_fee=30)))
+        r,_=execute([places(),wrong,final([item()],dict(parking_id="P2",estimated_total_fee=20,source_ids=["bad"]))],req(transport="汽車"))
+        self.assertEqual(r["result"]["parking"]["estimated_total_fee"],60)
+        self.assertEqual(r["trace"][1]["arguments"]["end_time"],"21:00")
+        self.assertEqual(r["trace"][1]["arguments"]["max_total_fee"],80)
+        self.assertEqual(r["trace"][1]["model_arguments"]["end_time"],"19:00")
+    def test_real_source_identity_and_iso_time(self):
+        from agent import verify
+        from tools import search_places
+        q=req(district="中正區")
+        p=search_places("中正區","餐飲",400,True,[])["results"]
+        evidence={x["id"]:x for x in p}
+        raw=final([dict(start="2026-12-29T18:00:00+08:00",end="2026-12-29T19:00:00+08:00",place_id="水牛城",estimated_cost_per_person=100,source_ids=["invented"])]).output_text
+        v=verify(json.loads(raw),q,evidence,None,None)
+        self.assertEqual(v["status"],"planned")
+        self.assertEqual(v["itinerary"][0]["estimated_cost_per_person"],210)
+        self.assertEqual(v["itinerary"][0]["source_ids"],["Z-R04"])
+    def test_source_identity_demo(self):
+        r,_=execute([places(),final([dict(item("DEMO:A",1),source_ids=["invented"])])])
+        self.assertEqual(r["result"]["itinerary"][0]["place_id"],"A")
+        self.assertEqual(r["result"]["itinerary"][0]["source_ids"],["DEMO:A"])
+    def test_leisure_only(self):
+        r,_=execute([places("室內休閒"),final([item("L2",0)])],req(plan_type="休閒"))
+        self.assertEqual(r["result"]["status"],"planned")
+    def test_model_exclusion_cannot_drop_valid_place(self):
+        r,_=execute([places(exclude=["B"]),final([item("B",350)])])
+        self.assertEqual(r["result"]["status"],"planned")
+        self.assertEqual(r["trace"][0]["arguments"]["exclude_ids"],[])
+    def test_early_final_without_tools(self):
+        r,f=execute([final([item()]),places(),final([item()])])
+        self.assertEqual(f.requests[1]["tool_choice"]["name"],"search_places")
+        self.assertEqual(r["result"]["status"],"planned")
+    def test_tool_rejection_trace_and_recovery(self):
+        r,_=execute([park(),places(),final([item()])])
+        self.assertEqual(r["trace"][0]["status"],"invalid")
+        self.assertIn("非汽車",r["trace"][0]["results"]["reason"])
+        self.assertEqual(r["result"]["status"],"planned")
+
 if __name__=="__main__":unittest.main()
