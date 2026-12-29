@@ -20,3 +20,6 @@ python -m venv .venv
 
 ## 目前驗證
 本機 AppTest 初始畫面通過，實際 API 呼叫 0 次；尚未部署及驗收 Agent。
+
+## 雲端基礎版
+https://shixin-plan-b-agent.streamlit.app/ 已於 2026-12-29 建置，公開及可搜尋；Python 3.14.11、套件安裝成功。尚未執行真實 API；管理者需在 Secrets 設定 OPENAI_API_KEY、OPENAI_MODEL、SMOKE_TEST_TOKEN。測試碼不公開，每次服務啟動全域只允許一次測試請求，測完移除測試金鑰。此限制不是跨重啟持久額度。
