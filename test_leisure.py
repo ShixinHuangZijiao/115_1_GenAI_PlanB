@@ -44,7 +44,7 @@ class LeisureTests(unittest.TestCase):
     meals=[raw_place(1,"午餐",lo=80,hi=170),raw_place(2,"晚餐",lo=80,hi=170)]
     leisure=[raw_place(3,"展館甲",lo=100,hi=300,typ="museum"),raw_place(4,"展館乙",lo=100,hi=180,typ="art_gallery"),raw_place(5,"展館丙",lo=100,hi=300,typ="museum")]
     f=Fake([places(),places("室內休閒"),final([])])
-    with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(leisure)]):
+    with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(meals),fake_http(leisure)]):
         a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
     rows=a["result"]["itinerary"];e={p["id"]:p for p in a["google_evidence"]}
     self.assertEqual(len(rows),4,a["result"])

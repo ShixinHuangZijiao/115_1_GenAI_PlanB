@@ -20,9 +20,9 @@ class BrowseTests(unittest.TestCase):
     meals=[r(1,"測試午餐","restaurant",200,350),r(2,"測試晚餐","restaurant",250,450)]
     leisure=[r(3,"測試商場","shopping_mall",None,None),r(4,"測試書店","book_store",500,1000),r(5,"測試電影館","movie_theater",None,None)]
     f=Fake([places(),places("室內休閒"),final([])])
-    with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(leisure)]) as http:
+    with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(meals),fake_http(leisure)]) as http:
         a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
-    self.assertEqual(http.call_count,2)
+    self.assertEqual(http.call_count,3)
     rows=a["result"]["itinerary"]; ev={x["id"]:x for x in a["google_evidence"]}
     self.assertEqual(len(rows),4,a["result"]);self.assertFalse(a["result"]["missing_components"],a["result"])
     browses=[x for x in rows if ev[x["place_id"]].get("browse_assumption")]

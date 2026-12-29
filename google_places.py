@@ -145,8 +145,10 @@ def query_text(req,scope,category,variant=False):
         if desired:return area+" "+period+" "+desired+" 餐廳"+(" 菜單" if variant else "")
         q="平價 家常餐廳 主餐 小吃 牛肉麵 水餃" if variant else "餐廳 在地小吃 便當 麵飯 平價美食"
         return area+" "+period+" "+q
-    if keywords(req):return area+" "+keywords(req)+(" 營業時間 活動費用" if variant else "")
-    return area+(" 室內 展覽 博物館 書店 商場 景點" if not variant else " 美術館 文化中心 圖書館 電影院 休閒景點")
+    window=req.get("query_slot_window")
+    when=(" "+window[0]+"–"+window[1]+" 營業") if isinstance(window,list) and len(window)==2 else ""
+    if keywords(req):return area+" "+keywords(req)+when+(" 營業時間 活動費用" if variant else "")
+    return area+when+(" 室內 展覽 博物館 書店 商場 景點" if not variant else " 美術館 文化中心 圖書館 電影院 休閒景點")
 
 def search_places(key,req,scope,category,variant=False,transport=None):
     """One bounded HTTP call. Return normalized rows; never record response body or key."""

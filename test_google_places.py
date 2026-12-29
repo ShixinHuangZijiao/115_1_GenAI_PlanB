@@ -106,14 +106,14 @@ class GooglePlacesTests(unittest.TestCase):
         for x in (raw["displayName"]["text"],raw["formattedAddress"],n["id"]):
             self.assertNotIn(x,str(f.requests))
 
-    def test_full_day_different_brands_and_two_places_calls(self):
+    def test_full_day_different_brands_and_three_places_calls(self):
         q=params()
         meals=[raw_place(1,"吉野家甲店",lo=80,hi=160),raw_place(2,"吉野家乙店",lo=80,hi=160),raw_place(3,"獨立便當舖",lo=80,hi=180)]
         leisure=[raw_place(4,"博物館甲",lo=0,hi=0,typ="museum"),raw_place(5,"藝術館乙",lo=0,hi=20,typ="art_gallery")]
         f=Fake([places(),places("室內休閒"),final([])])
-        with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(leisure)]) as h:
+        with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(meals),fake_http(leisure)]) as h:
             a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
-        self.assertEqual(h.call_count,2)
+        self.assertEqual(h.call_count,3)
         self.assertEqual(a["web_actions"],0)
         rows=a["result"]["itinerary"]; e={x["id"]:x for x in a["google_evidence"]}
         self.assertEqual(len(rows),4,a["result"])
@@ -151,9 +151,9 @@ class GooglePlacesTests(unittest.TestCase):
         q=params(); meals=[raw_place(1,"午餐",lo=100,hi=170),raw_place(2,"晚餐",lo=100,hi=170)]
         leisure=[raw_place(3,"展館一",lo=10,hi=20,typ="museum"),raw_place(4,"展館二",lo=None,hi=None,typ="art_gallery")]
         f=Fake([places(),places("室內休閒"),final([])])
-        with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(leisure)]) as h:
+        with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(meals),fake_http(leisure)]) as h:
             a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
-        self.assertEqual(h.call_count,2)
+        self.assertEqual(h.call_count,3)
         rows=a["result"]["itinerary"]
         self.assertEqual(len(rows),4,a["result"])
         self.assertEqual(sum(x["estimated_cost_per_person"] is None for x in rows),1)

@@ -415,7 +415,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         if dataset=="live" and req and live is not None:
             from live_data import candidate_fits
             # Include time-valid independent leisure candidates beyond the tool display limit.
-            evidence.update({p["id"]:p for p in live["places"] if (p.get("category")!="餐飲" or target_meal_id) and p["id"] not in req["exclude_ids"] and candidate_fits(p,req)})
+            evidence.update({p["id"]:p for p in live["places"] if p["id"] not in req["exclude_ids"] and candidate_fits(p,req)})
         if dataset=="live" and req and google_pool:
             from live_data import time_fits
             # Google rows enter the verifier here, only after model use ends.
@@ -479,7 +479,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         plan["cross_districts"]=list(dict.fromkeys(p["district"] for p in cross))
         if plan.get("model_unresolved"):plan["unknowns"].extend("AI 提醒（尚未核實）："+x for x in plan["model_unresolved"])
         if failed:plan["unknowns"].append("部分即時來源查詢失敗；未找到不代表所有店家都不符合。")
-        return {"result":plan,"trace":trace,"model_calls":rounds,"tool_calls":sum(calls.values()),"tokens":tokens,"dataset":dataset,"web_actions":web_actions,"google_calls":google_calls,"google_evidence":list(google_pool.values()),"leisure_evidence":[p for p in evidence.values() if p.get("category") in ("室內休閒","戶外休閒") and not google_row(p)]}
+        return {"result":plan,"trace":trace,"model_calls":rounds,"tool_calls":sum(calls.values()),"tokens":tokens,"dataset":dataset,"web_actions":web_actions,"google_calls":google_calls,"google_evidence":list(google_pool.values()),"leisure_evidence":[p for p in evidence.values() if p.get("category") in ("室內休閒","戶外休閒") and not google_row(p)],"independent_evidence":[p for p in evidence.values() if p.get("category") and not google_row(p)]}
     try: req=validate_request(request,dataset)
     except (ValueError,TypeError,KeyError) as ex:return done(empty("輸入超出範圍或格式錯誤："+str(ex)))
     model_req={**req,"exclude_ids":[i for i in req["exclude_ids"] if not is_google_id(i)]}
@@ -526,7 +526,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                         for k in ("schedule_windows","schedule_date","opening_hours","hours_source_url"):combined[k]=old.get(k)
                     live[kind]=[combined if x["id"]==p["id"] else x for x in live[kind]]
                 else:live[kind].append(p)
-        def google_lookup(category,scope,stage="primary",variant=False):
+        def google_lookup(category,scope,stage="primary",variant=False,meal_label=None,slot_window=None):
             nonlocal google_calls
             if not google_places_key or category=="停車" or google_calls>=MAX_GOOGLE_CALLS:return
             from google_places import search_places
@@ -538,10 +538,12 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             if category=="餐飲" and stage=="primary":
                 from meal_style import wanted
                 meals=[x[0] for x in day_plan.slots(req) if x[1]=="餐飲"]
-                if len(meals)>1 and any(wanted(req,x) for x in meals):search_reqs=[req|{"query_meal_label":x} for x in meals]
+                if len(meals)>1:search_reqs=[req|{"query_meal_label":x} for x in meals]
+            if meal_label is not None:search_reqs=[req|{"query_meal_label":meal_label}]
+            if slot_window is not None:search_reqs=[r|{"query_slot_window":slot_window} for r in search_reqs]
             found_rows=[]; found={"status":"insufficient","http_status":None,"calls":0}
             for search_req in search_reqs:
-                if google_calls>=MAX_GOOGLE_CALLS:break
+                if google_calls>=MAX_GOOGLE_CALLS or (category=="餐飲" and "休閒" in categories and stage=="primary" and google_calls>=MAX_GOOGLE_CALLS-1):break
                 r=search_places(google_places_key,search_req,scope,category,variant)
                 google_calls+=r["calls"];found_rows.extend(r["rows"]);found=r
             found["rows"]=found_rows
@@ -551,7 +553,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             count=len(found["rows"])
             note=category+" Google Places "+stage+"："+str(count)+" 筆；細節僅於畫面顯示，不傳模型。"
             live_notes.append(note)
-            trace.append({"name":"google_places_search","arguments":{"category":category,"scope":list(scope),"stage":stage},"status":found["status"],"results":{"candidate_count":count,"http_status":found.get("http_status"),"note":note}})
+            trace.append({"name":"google_places_search","arguments":{"category":category,"scope":list(scope),"stage":stage,"meal_label":meal_label,"slot_window":slot_window},"status":found["status"],"results":{"candidate_count":count,"http_status":found.get("http_status"),"note":note}})
         def web_lookup(category,scope,stage="primary",focus=None):
             nonlocal rounds,web_actions
             if progress:progress("正在搜尋"+category+"："+ "、".join(scope)+"…")
@@ -619,6 +621,35 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                     if scope:
                         google_lookup(category,scope,"nearby_fallback",True)
                         if category=="停車" or not enough(category):web_lookup(category,scope,"nearby_fallback",["維持原預算及日期時段；只查列出的鄰區，回傳實際地址"])
+        # Independent category counts cannot prove that lunch, leisure and dinner fit together.
+        # Before model planning, jointly schedule the retrieved candidates locally. No Google data goes to a model.
+        if day_plan.slots(req) and not target_meal_id and all(enough(c) for c in categories if c!="停車"):
+            joint_cache={}
+            def joint_missing():
+                pool={p["id"]:p for p in [*live["places"],*google_pool.values()] if candidate_fits(p,req)}
+                signature=tuple(sorted((p["id"],p.get("price_max"),str(p.get("schedule_windows"))) for p in pool.values()))
+                if signature in joint_cache:return joint_cache[signature]
+                # Outdoor weather is still to be verified by the agent; avoid treating that unknown as a search failure.
+                outdoor=any(p.get("category")=="戶外休閒" for p in pool.values())
+                indoor=any(p.get("category")=="室內休閒" for p in pool.values())
+                if outdoor and not indoor:return []
+                plan,_=day_plan.build(req,pool,None,empty("preflight"),previous)
+                missing,_=day_plan.coverage(req,plan["itinerary"],pool)
+                joint_cache[signature]=missing
+                return missing
+            uncovered=joint_missing()
+            for label in uncovered[:2]:
+                target=next((s for s in day_plan.slots(req) if s[0]==label),None)
+                if not target or label not in joint_missing():continue
+                _,category,lo,hi,_=target
+                focus=[f"補足整體時程中的{label} {day_plan.hh(lo)}–{day_plan.hh(hi)}；找較短停留、符合累計預算及指定營業時段的新地點。不得刪除其他必要餐別。"]
+                google_lookup(category,(req["district"],),"joint_slot_retry",True,label if category=="餐飲" else None,[day_plan.hh(lo),day_plan.hh(hi)])
+                if label in joint_missing() and can_retry():web_lookup(category,(req["district"],),"joint_slot_retry",focus)
+                if label in joint_missing() and req.get("allow_nearby"):
+                    nearby=NEARBY_DISTRICTS.get(req["district"],())
+                    if nearby:
+                        google_lookup(category,nearby,"joint_slot_nearby",True,label if category=="餐飲" else None,[day_plan.hh(lo),day_plan.hh(hi)])
+                        if label in joint_missing() and can_retry():web_lookup(category,nearby,"joint_slot_nearby",focus+["只查允許鄰區；需保留跨區緩衝時間。"])
         if not live["places"] and not live["parking"] and not google_pool:
             plan=empty("即時資料來源沒有取得可用地點；不代表所有店家都不符合。")
             plan["unknowns"].extend(live_notes)

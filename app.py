@@ -131,7 +131,7 @@ if submit:
         st.session_state.replans=0
         st.rerun()
 def answer_evidence(answer):
-    return {**{p["id"]:p for t in answer.get("trace",[]) for p in t.get("results",{}).get("results",[])},**{p["id"]:p for p in answer.get("leisure_evidence",[])},**{p["id"]:p for p in answer.get("google_evidence",[])}}
+    return {**{p["id"]:p for t in answer.get("trace",[]) for p in t.get("results",{}).get("results",[])},**{p["id"]:p for p in answer.get("leisure_evidence",[])},**{p["id"]:p for p in answer.get("independent_evidence",[])},**{p["id"]:p for p in answer.get("google_evidence",[])}}
 
 def map_url(address,origin=None,transport="步行"):
     if origin:

@@ -4,6 +4,8 @@ from tools import TAIPEI, _minutes
 import math
 import re
 import unicodedata
+from functools import lru_cache
+from itertools import combinations
 
 def hh(n):
     return f"{n//60:02d}:{n%60:02d}"
@@ -49,22 +51,27 @@ def coverage(req,rows,evidence):
     targets=slots(req)
     if not targets:return [],[]
     rows=sorted(rows,key=lambda x:x["start"])
-    # Ordered assignment: one real venue can satisfy at most one slot.
-    states={-1:([],[])}
-    for label,cat,lo,hi,_ in targets:
-        nxt={}
-        for last,(matched,miss) in states.items():
-            variants=[(last,matched,miss+[label])]
-            for j in range(last+1,len(rows)):
-                r=rows[j];p=evidence.get(r["place_id"],{})
-                if (p.get("category")=="餐飲")!=(cat=="餐飲"):continue
-                overlap=min(hi,_minutes(r["end"]))-max(lo,_minutes(r["start"]))
-                if overlap>=(45 if cat=="餐飲" else 30):
-                    variants.append((j,matched+[label],miss))
-            for k,m,u in variants:
-                if k not in nxt or len(m)>len(nxt[k][0]):nxt[k]=(m,u)
-        states=nxt
-    matched,missing=max(states.values(),key=lambda v:len(v[0]))
+    # Assign each category independently in chronological order. Dinner can legitimately occur
+    # before the second leisure stop if hours require; each real venue still satisfies only one slot.
+    missing=[]
+    for category in ("餐飲","休閒"):
+        group=[t for t in targets if t[1]==category]
+        states={-1:([],[])}
+        for label,cat,lo,hi,_ in group:
+            nxt={}
+            for last,(matched,miss) in states.items():
+                variants=[(last,matched,miss+[label])]
+                for j in range(last+1,len(rows)):
+                    r=rows[j];p=evidence.get(r["place_id"],{})
+                    if (p.get("category")=="餐飲")!=(cat=="餐飲"):continue
+                    overlap=min(hi,_minutes(r["end"]))-max(lo,_minutes(r["start"]))
+                    if overlap>=(45 if cat=="餐飲" else 30):variants.append((j,matched+[label],miss))
+                for k,m,u in variants:
+                    if k not in nxt or len(m)>len(nxt[k][0]):nxt[k]=(m,u)
+            states=nxt
+        _,miss=max(states.values(),key=lambda v:len(v[0]))
+        missing.extend(miss)
+    missing.sort(key=lambda label:next(i for i,t in enumerate(targets) if t[0]==label))
     gaps=[]
     if req["plan_type"]!="餐飲" and rows:
         start,end=bounds(req);cursor=start
@@ -91,7 +98,7 @@ def leisure_priority(p, avoid=()):
 def candidate_count(req, category, candidates, distinct=False):
     """Enough distinct candidates, matching meal periods and total cost."""
     targets=[s for s in slots(req) if s[1]==category]
-    if len(targets)<=1:return bool(candidates)
+    if not targets:return bool(candidates)
     eligible=[]
     for label,cat,lo,hi,_ in targets:
         pool=[]
@@ -117,17 +124,18 @@ def candidate_count(req, category, candidates, distinct=False):
         return False
     return traverse(0,set(),0,set())
 
-def build(req,evidence,weather,verified,previous,fresh_avoid_ids=()):
+def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=None):
     """Bounded beam search over verified candidates only, no artificial venues."""
     from agent import normal_open,weather_covers,verify
     from live_data import NEARBY_DISTRICTS
-    targets=slots(req)
+    targets=_targets or slots(req)
     if not targets:return verified,None
     start,end=bounds(req)
     allowed={req["district"]}|(set(NEARBY_DISTRICTS.get(req["district"],())) if req.get("allow_nearby") else set())
     prior={x["place_id"]:x for x in (previous or {}).get("itinerary",[])}
     old={x["place_id"]:x for x in verified.get("itinerary",[])}
     states=[([],0,0,0)]
+    slot_options=[]
     for slot_index,(label,cat,lo,hi,anchor) in enumerate(targets):
         options=[]
         for p in evidence.values():
@@ -148,7 +156,26 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=()):
                     row={"place_id":p["id"],"start":hh(a),"end":hh(b),"estimated_cost_per_person":price,"source_ids":p["source_ids"]}
                     q=(15 if p.get("district")==req["district"] else 0)+(12 if cat=="餐飲" and price is not None else 0)+(70 if p["id"] in prior else 0)+(3 if p["id"] in old and cat=="餐飲" else 0)+leisure_priority(p,fresh_avoid_ids)-abs(a-anchor)/30+min(length,120)/12
                     options.append((row,a,b,q,price or 0))
-        # Keep all bounded options to avoid dropping a required late opening.
+        slot_options.append(options)
+    # A suffix feasibility bound reserves time, meal budget and distinct meal venues for later meals.
+    # We use the earliest valid completion per venue; taking a longer earlier meal cannot improve feasibility.
+    meal_indices=[i for i,t in enumerate(targets) if t[1]=="餐飲"]
+    @lru_cache(maxsize=20000)
+    def future_meals(index,last,district,meal,used):
+        remaining=[i for i in meal_indices if i>=index]
+        if not remaining:return 0
+        idx=remaining[0];best=0; earliest={}
+        for row,a,b,q,price in slot_options[idx]:
+            pid=row["place_id"];d=evidence[pid].get("district")
+            buffer=0 if not district else (30 if district!=d else 15)
+            if pid in used or a<last+buffer or meal+price>req["budget_per_person"]:continue
+            if pid not in earliest or b<earliest[pid][0]:earliest[pid]=(b,d,price)
+        for pid,(b,d,price) in earliest.items():
+            best=max(best,1+future_meals(idx+1,b,d,meal+price,tuple(sorted((*used,pid)))))
+            if best==len(remaining):return best
+        return max(best,future_meals(idx+1,last,district,meal,used))
+    for slot_index,(label,cat,lo,hi,anchor) in enumerate(targets):
+        options=slot_options[slot_index]
         nxt=[]
         for chosen,meal,score,gap in states:
             nxt.append((chosen,meal,score,gap))
@@ -163,11 +190,31 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=()):
                 if not total_fits(evidence[pid],req,leisure_spent):continue
                 repeat=80 if cat=="餐飲" and any(evidence[r["place_id"]].get("category")=="餐飲" and brand_key(evidence[r["place_id"]])==brand_key(evidence[pid]) for r in chosen) else 0
                 nxt.append((chosen+[row],meal+(price if cat=="餐飲" else 0),score+q-repeat,max(gap,a-last)))
-        # Favor valid slot count first, then avoid long gaps and maximize verified quality.
-        states=sorted(nxt,key=lambda v:(-len(v[0]),max(0,v[3]-90),max(0,end-_minutes(v[0][-1]["end"])-60) if v[0] and slot_index==len(targets)-1 and req["plan_type"]!="餐飲" else 0,-v[2],v[1]))[:160]
+        def beam_rank(v):
+            chosen,meal,score,gap=v
+            meals=tuple(sorted(r["place_id"] for r in chosen if evidence[r["place_id"]].get("category")=="餐飲"))
+            last=_minutes(chosen[-1]["end"]) if chosen else start
+            district=evidence[chosen[-1]["place_id"]].get("district") if chosen else ""
+            potential=len(meals)+future_meals(slot_index+1,last,district,meal,meals)
+            return (-potential,-len(meals),-len(chosen),max(0,gap-90),max(0,end-last-60) if chosen and slot_index==len(targets)-1 and req["plan_type"]!="餐飲" else 0,-score,meal)
+        # Keep diverse end times, budgets and meal venue sets; many equivalent shopping variants
+        # must not crowd out the earlier end times that allow dinner.
+        ordered=sorted(nxt,key=beam_rank)
+        families=set();diverse=[];duplicates=[]
+        for v in ordered:
+            chosen,meal,_,_=v;last=_minutes(chosen[-1]["end"]) if chosen else start
+            ids=tuple(sorted(r["place_id"] for r in chosen if evidence[r["place_id"]].get("category")=="餐飲"))
+            district=evidence[chosen[-1]["place_id"]].get("district") if chosen else ""
+            leisure_spent=sum(r["estimated_cost_per_person"] or 0 for r in chosen if evidence[r["place_id"]].get("category")!="餐飲")
+            family=(last,district,meal,leisure_spent,ids,len(chosen))
+            if family in families:duplicates.append(v)
+            else:families.add(family);diverse.append(v)
+        diverse_keep=min(len(diverse),max(120,160-min(len(duplicates),40)))
+        states=sorted(diverse[:diverse_keep]+duplicates[:160-diverse_keep],key=beam_rank)
+        if not states:break
     def rank(v):
         miss,gaps=coverage(req,v["itinerary"],evidence)
-        return (-len(miss),-len(gaps),-sum(_minutes(b)-_minutes(a) for a,b in gaps),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),sum(leisure_priority(evidence[r["place_id"]],fresh_avoid_ids) for r in v["itinerary"]),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),len({brand_key(evidence[r["place_id"]]) for r in v["itinerary"] if evidence[r["place_id"]].get("category")=="餐飲"}),len(v["itinerary"]))
+        return (-sum(x in {t[0] for t in targets if t[1]=="餐飲"} for x in miss),-len(miss),-len(gaps),-sum(_minutes(b)-_minutes(a) for a,b in gaps),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),sum(leisure_priority(evidence[r["place_id"]],fresh_avoid_ids) for r in v["itinerary"]),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),len({brand_key(evidence[r["place_id"]]) for r in v["itinerary"] if evidence[r["place_id"]].get("category")=="餐飲"}),len(v["itinerary"]))
     best=verified
     for rows,_,_,_ in states[:160]:
         park=verified.get("parking")
@@ -180,5 +227,23 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=()):
         proposal={"status":"planned","itinerary":rows,"parking":park,"changes":[],"unknowns":[],"source_ids":[],"stop_reason":"day schedule"}
         checked=verify(proposal,req,evidence,weather,previous)
         if rank(checked)>rank(best):best=checked
+    if _targets is None and coverage(req,best["itinerary"],evidence)[0]:
+        # Try alternative chronological interleavings when venue hours rule out the preferred anchor order.
+        meal_slots=[t for t in targets if t[1]=="餐飲"];leisure_slots=[t for t in targets if t[1]!="餐飲"]
+        if meal_slots and leisure_slots:
+            for positions in combinations(range(len(targets)),len(meal_slots)):
+                mi=iter(meal_slots);li=iter(leisure_slots)
+                order=[next(mi) if i in positions else next(li) for i in range(len(targets))]
+                if order==targets:continue
+                # Reject impossible strict chronology using minimum stays and base transfer buffers.
+                cursor=start
+                for _,category,lo,hi,_ in order:
+                    cursor=max(cursor,lo)+(45 if category=="餐飲" else 30)
+                    if cursor>hi:break
+                    cursor+=15
+                else:
+                    trial,_=build(req,evidence,weather,best,previous,fresh_avoid_ids,_targets=order)
+                    if rank(trial)>rank(best):best=trial
+                    if not coverage(req,best["itinerary"],evidence)[0]:break
     if best is verified:return best,None
     return best,{"name":"verified_day_schedule_repair","arguments":{"required_slots":[s[0] for s in targets]},"status":"ok","results":{"status":"ok","itinerary":best["itinerary"],"note":"按時段、預算及已核對地點重建全天行程"}}
