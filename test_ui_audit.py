@@ -9,7 +9,7 @@ from test_google_places import raw_place,fake_http,FAKE_KEY
 from tools import TAIPEI
 from datetime import datetime
 
-ENV={"OPENAI_API_KEY":"fake-test-key","OPENAI_MODEL":"fake-test-model","SMOKE_TEST_TOKEN":"fake-test-token","GOOGLE_PLACES_API_KEY":FAKE_KEY,"SESSION_PLAN_LIMIT":"20"}
+ENV={"OPENAI_API_KEY":"fake-test-key","OPENAI_MODEL":"fake-test-model","SMOKE_TEST_TOKEN":"fake-test-token","GOOGLE_PLACES_API_KEY":FAKE_KEY}
 def widget(collection,label):return next(w for w in collection if w.label==label)
 def init():
     a=AppTest.from_file("app.py").run();a.text_input[0].set_value("fake-test-token").run();return a
@@ -34,17 +34,27 @@ class UIAudit(unittest.TestCase):
         self.assertTrue(a.get("download_button"))
         widget(a.text_input,"想更換哪一餐？").set_value("午餐");widget(a.button,"只更新這一餐").click().run(timeout=20)
         self.assertFalse(a.exception);self.assertEqual(a.session_state["plan_requests"],old_count);self.assertEqual(a.session_state["active_answer"]["result"]["itinerary"],old)
-        widget(a.text_input,"想更換哪一餐？").set_value("我午餐想吃韓式料理");widget(a.button,"只更新這一餐").click().run(timeout=20)
+        # Targeted meal replacement must remain available after arbitrarily many previous requests.
+        a.session_state["plan_requests"]=100;a.run();old_count=100
+        widget(a.text_input,"想更換哪一餐？").set_value("我午餐想吃韓式料理");self.assertFalse(widget(a.button,"只更新這一餐").disabled);widget(a.button,"只更新這一餐").click().run(timeout=20)
         self.assertFalse(a.exception);new=a.session_state["active_answer"]["result"]["itinerary"]
         self.assertEqual(len(new),4);self.assertNotEqual(new[0]["place_id"],old[0]["place_id"]);self.assertEqual(new[1:],old[1:]);self.assertEqual(a.session_state["active_request"]["meal_preferences"]["午餐"],["韓式料理"])
         self.assertTrue(any("其他 3 個停留點" in x.value for x in a.success));self.assertEqual(google.call_count,4)
         self.assertEqual(a.session_state["plan_requests"],old_count+1)
- def test_invalid_initial_time_and_quota_do_not_call_model(self):
-    fake=Fake([])
+ def test_old_session_limit_ignored_but_invalid_and_unauthorized_not_charged(self):
+    fake=Fake([places(),final([item()]),places(exclude=["A"]),final([item("B",350)]),places(),final([item()]),places(exclude=["A"]),final([item("B",350)])])
     with patch.dict(os.environ,ENV|{"SESSION_PLAN_LIMIT":"1"}),patch.dict(sys.modules,{"openai":SimpleNamespace(OpenAI=lambda **kw:fake)}):
         a=init();a.radio[0].set_value("demo").run();widget(a.time_input,"開始").set_value(time(20));widget(a.time_input,"結束").set_value(time(19));widget(a.button,"開始規劃").click().run()
         self.assertFalse(a.exception);self.assertEqual(a.session_state["plan_requests"],0);self.assertFalse(fake.requests);self.assertTrue(any("時間區間無效" in x.value for x in a.warning))
-        a.session_state["plan_requests"]=1;a.run();self.assertTrue(widget(a.button,"開始規劃").disabled);self.assertFalse(fake.requests)
+        for count in (20,100):
+            a.session_state["plan_requests"]=count;a.session_state["model_calls"]=count*3;a.session_state["google_calls"]=count*2;a.run()
+            widget(a.time_input,"開始").set_value(time(18));widget(a.time_input,"結束").set_value(time(21));self.assertFalse(widget(a.button,"開始規劃").disabled);widget(a.button,"開始規劃").click().run()
+            self.assertEqual(a.session_state["plan_requests"],count+1);self.assertEqual(a.session_state["active_answer"]["result"]["itinerary"][0]["place_id"],"A")
+            widget(a.selectbox,"哪個餐廳客滿？").set_value("A");self.assertFalse(widget(a.button,"更新我的行程").disabled);widget(a.button,"更新我的行程").click().run()
+            self.assertFalse(a.exception);self.assertEqual(a.session_state["plan_requests"],count+2);self.assertEqual(a.session_state["active_answer"]["result"]["itinerary"][0]["place_id"],"B")
+        self.assertEqual(len(fake.requests),8)
+        a.text_input[0].set_value("").run();self.assertTrue(widget(a.button,"開始規劃").disabled);self.assertTrue(widget(a.button,"更新我的行程").disabled)
+        self.assertEqual(a.session_state["plan_requests"],102);self.assertEqual(len(fake.requests),8)
 
  def test_other_event_merges_new_cuisine_and_failed_replan_retains_result(self):
     import copy

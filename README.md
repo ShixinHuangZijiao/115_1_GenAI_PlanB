@@ -20,7 +20,7 @@ python -m venv .venv
 ## 限制
 即時資料搜尋不等於即時訂位、保證營業或即時停車空位。三行政區與今日至後兩天是目前範圍。
 ## 成本
-即時模式依餐飲、休閒、停車獨立提出搜尋請求（最多九次分階段搜尋模型請求及五次 Agent 請求）；hosted web search 的實際動作數另記錄，服務端工具限制不視為絕對費用上限。仍需測試碼，每連線預設 20 次規劃（含重排），可設定 SESSION_PLAN_LIMIT；保留單次任務上限及用量紀錄。搜尋工具及 Google Places 另有費用或平台配額；不保證固定美元上限。管理者需控制 API 專案預算及配額。
+即時模式依餐飲、休閒、停車獨立提出搜尋請求（最多九次分階段搜尋模型請求及五次 Agent 請求）；hosted web search 的實際動作數另記錄，服務端工具限制不視為絕對費用上限。仍需測試碼；依使用者指示取消網站每連線及其他累計規劃／重排次數的阻擋，僅保留用量紀錄與單次任務防無限迴圈上限。舊 SESSION_PLAN_LIMIT 設定不再讀取。搜尋工具及 Google Places 另有費用或平台配額；不保證固定美元上限。管理者需控制 API 專案預算及配額。
 
 **範例成本（非部署模型身分，也非實際帳單）**：以官方 [GPT-4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini) 公布的示例價格 US$0.40/百萬輸入 token、US$1.60/百萬輸出 token 計（該模型已標示 deprecated；不因此變更實際設定）。
 - 公式：輸入 token ÷ 1,000,000 × 輸入單價 + 輸出 token ÷ 1,000,000 × 輸出單價。實際選用模型依 [OpenAI 官方定價](https://developers.openai.com/api/docs/pricing) 帶入，另外加 hosted web search 與 Google Places 的實際收費。
@@ -85,7 +85,7 @@ https://shixin-plan-b-agent.streamlit.app/ 已於 2026-12-29 建置，公開及�
 - 選擇即時模式時，若設定 `GOOGLE_PLACES_API_KEY`，餐飲與休閒優先使用 Text Search (New) 結構化地點搜尋；停車費率仍透過公開網路證據。每次 Google 查詢只要求所需欄位，單次規劃最多 6 次 Google 請求；資料不足先在原區補查不同類型，再使用原網路/官方網站備援，允許時才搜尋鄰區。地址實際行政區必須符合。
 - Google Maps 的指定日期營業時段優先；缺指定日期證據時才使用常態星期營業時段並標記待確認。消費區間僅接受具有幣別 TWD 的完整下限/上限，上限做保守預算估算；價格等級、單有下限或缺失資料不轉換成價格。餐飲總預算含所有餐點，不當作每餐額度。Google 地點一律有條件完成；末班入場/實際門票/現場供應/空位/交通另查。優先選不同品牌及景點，不足仍會明列。
 - Google Maps 地點名稱、地址、時間、消費區間僅在當次應用畫面使用；不傳入 OpenAI、資料庫、檔案或下載 JSON。Agent 仍自主選擇白名單工具，Google 結果僅回傳數量，不把模型當地點資料來源；Python 依輸入條件選擇已取得之候選並驗證。每次重排重新向來源查詢；不保存 Google 原始地點舊版本。Google 內容在 UI 同區標示 Google Maps 及來源連結，若有第三方資料提供者也標示。下載 Google 路線驗收紀錄僅包含狀態、計數與工具名稱。
-- 設定：雲端 Secrets 或本機忽略的 .env 新增 `GOOGLE_PLACES_API_KEY="你的金鑰"`，不用修改程式或公開金鑰。未設定或服務失敗時沿用原網路/官方來源。正式發佈前限制 Google API Key 使用範圍、配額及 OpenAI 費用警示，每連線預設 20 次規劃（設定 SESSION_PLAN_LIMIT）；這不是跨連線/多使用者或全平台的硬費用上限。Google Maps Demo Key 適用原型測試（每天 100 次且達上限暫停），非正式營運金鑰。一般 Google Cloud Maps 價格按 SKU/欄位，請核對當日定價與帳務專案。
+- 設定：雲端 Secrets 或本機忽略的 .env 新增 `GOOGLE_PLACES_API_KEY="你的金鑰"`，不用修改程式或公開金鑰。未設定或服務失敗時沿用原網路/官方來源。正式發佈前限制 Google API Key 使用範圍、配額及 OpenAI 費用警示，舊版曾有每連線預設20次，現已移除；供應商費率、額度及配額仍存在，網站不保證費用上限。Google Maps Demo Key 適用原型測試（每天 100 次且達上限暫停），非正式營運金鑰。一般 Google Cloud Maps 價格按 SKU/欄位，請核對當日定價與帳務專案。
 - 官方文件：[Text Search New](https://developers.google.com/maps/documentation/places/web-service/text-search)、[Place 欄位](https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places)、[定價](https://developers.google.com/maps/billing-and-pricing/pricing)、[Demo Key](https://developers.google.com/maps/demo-key)、[資料政策及來源標示](https://developers.google.com/maps/documentation/places/web-service/policies)。
 - 離線 `python -B -m unittest discover -v`，原 94 項及 11 項 Google 契約/整合案例通過；Google 真實請求 0 次，待金鑰和雲端複驗。
 

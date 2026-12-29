@@ -25,16 +25,13 @@ def setting(name):
 
 key,model,token=setting("OPENAI_API_KEY"),setting("OPENAI_MODEL"),setting("SMOKE_TEST_TOKEN")
 google_key=setting("GOOGLE_PLACES_API_KEY")
-try:session_limit=max(1,min(100,int(setting("SESSION_PLAN_LIMIT") or "20")))
-except ValueError:session_limit=20
 st.session_state.setdefault("plan_requests",0)
 st.session_state.setdefault("google_calls",0)
-permit_plan=st.session_state.plan_requests<session_limit
 provided=st.sidebar.text_input("管理者測試碼",type="password")
 authorized=bool(key and model and token and provided and hmac.compare_digest(provided.encode(),token.encode()))
 if not key or not model or not token:st.warning("尚未設定 API 測試環境，請管理者設定 Secrets。")
 elif not authorized:st.info("開啟側欄，輸入原先設定的測試碼即可開始規劃；未輸入不會消耗 API。")
-st.sidebar.caption("測試碼授權後可規劃與重排；每次連線有規劃次數上限。")
+st.sidebar.caption("測試碼授權後可規劃與重排；不設累計規劃次數上限，仍記錄用量。")
 st.session_state.setdefault("model_calls",0)
 st.session_state.setdefault("replans",0)
 calls_display=st.sidebar.empty()
@@ -42,9 +39,8 @@ calls_display.write(f"本次連線模型使用：{st.session_state.model_calls} 
 replans_display=st.sidebar.empty()
 replans_display.write(f"行程變更：{st.session_state.replans} 次")
 st.sidebar.caption("單次規劃仍有防無限迴圈上限（最多 14 次模型請求）；實際 API 費用及平台配額另計。")
-st.sidebar.write(f"本次連線規劃：{st.session_state.plan_requests}/{session_limit} 次")
+st.sidebar.write(f"本次連線規劃：{st.session_state.plan_requests} 次")
 st.sidebar.write(f"Google Places：{'已設定' if google_key else '未設定（使用公開網路備援）'}｜查詢 {st.session_state.google_calls} 次")
-if not permit_plan:st.sidebar.warning("已達本次連線的規劃次數上限。")
 
 mode_labels={"live":"即時網路搜尋","real":"已查核公開資料快照","demo":"固定驗收資料（虛構）"}
 with st.expander("資料來源模式｜預設即時網路",expanded=False):
@@ -88,10 +84,10 @@ with st.container(key="plan_form_shell"):
             if dataset=="live":st.caption("全天時段檢核：長時間行程會依中餐、晚餐與休閒時段完整規劃；每人餐費上限為整趟合計。若選今天且開始時間已過，只規劃現在到結束；測試全天行程請選未來日期。Google Maps 消費區間僅參考，程式按上限估算、未取得上限不視為符合預算。")
             allow_nearby=st.checkbox("找不到合適地點時，可搜尋鄰近行政區（交通需另確認）",value=True,disabled=dataset!="live")
             notes=st.text_area("額外需求（選填）",max_chars=200,placeholder="例如想先吃飯，再找室內景點")
-            submit=st.form_submit_button("開始規劃",disabled=not (authorized and permit_plan),type="primary",use_container_width=True)
+            submit=st.form_submit_button("開始規劃",disabled=not authorized,type="primary",use_container_width=True)
 
 def execute(req,data,prior=None,prior_names=(),fresh_avoid_ids=(),refresh_google_ids=(),target_meal_id=None,target_avoid_brand=None,prior_independent=(),prior_meal_ids=()):
-    if not (authorized and permit_plan):return None
+    if not authorized:return None
     from agent import validate_request
     try:validate_request(req,data)
     except (ValueError,TypeError,KeyError) as e:
@@ -284,7 +280,7 @@ if "active_answer" in st.session_state:
         if st.session_state.get("targeted_feedback"):st.success(st.session_state["targeted_feedback"])
         with st.form("targeted_meal_replan"):
             change_text=st.text_input("想更換哪一餐？",placeholder="例如：我午餐想吃韓式料理，或晚餐換一家",max_chars=200)
-            change_meal=st.form_submit_button("只更新這一餐",disabled=not (authorized and permit_plan),use_container_width=True)
+            change_meal=st.form_submit_button("只更新這一餐",disabled=not authorized,use_container_width=True)
         if change_meal:
             st.session_state.pop("targeted_feedback",None)
             from meal_style import target,preferences,meal_label
@@ -348,7 +344,7 @@ if "active_answer" in st.session_state:
             new_notes=st.text_area("你想怎麼改？",max_chars=200,placeholder="例如想改吃日式料理")
         else:
             st.caption("重新找適合雨天的室內行程，不會重新安排戶外活動。")
-        go=st.form_submit_button("更新我的行程",disabled=not (authorized and permit_plan),type="primary",use_container_width=True)
+        go=st.form_submit_button("更新我的行程",disabled=not authorized,type="primary",use_container_width=True)
     if go:
         newreq=dict(req)
         newreq["event"]=event
