@@ -66,7 +66,7 @@ with st.container(key="plan_form_shell"):
             transport=a.selectbox("交通",["步行","大眾運輸","汽車"])
             parking_budget=b.number_input("停車總費用上限 NT$",0,500,80,step=10)
             plan_type=st.selectbox("行程內容",["餐飲","休閒","餐飲與休閒"])
-            if dataset=="live":st.caption("全天時段檢核：長時間行程會依中餐、晚餐與休閒時段完整規劃；每人餐費上限為整趟合計。")
+            if dataset=="live":st.caption("全天時段檢核：長時間行程會依中餐、晚餐與休閒時段完整規劃；每人餐費上限為整趟合計。若選今天且開始時間已過，只規劃現在到結束；測試全天行程請選未來日期。")
             allow_nearby=st.checkbox("找不到合適地點時，可搜尋鄰近行政區（交通需另確認）",value=True,disabled=dataset!="live")
             notes=st.text_area("額外需求（選填）",max_chars=200,placeholder="例如想先吃飯，再找室內景點")
             submit=st.form_submit_button("開始規劃",disabled=not authorized,type="primary",use_container_width=True)
@@ -186,7 +186,12 @@ if "active_answer" in st.session_state:
     st.subheader("目前行程",anchor="current-plan")
     current_req=st.session_state.active_request
     version=1+st.session_state.replans
-    st.markdown(ui.trip_header(current_req,version,mode_labels[active['dataset']]),unsafe_allow_html=True)
+    elapsed=result.get("elapsed_window")
+    header_req=current_req
+    if elapsed:
+        header_req={**current_req,"start_time":elapsed["effective_start"]}
+        st.warning(f"原設定 {elapsed['requested_start']} 已經過去，本次只規劃 {elapsed['effective_start']}–{elapsed['end']} 的剩餘時間。要規劃完整時段，請改選未來日期。")
+    st.markdown(ui.trip_header(header_req,version,mode_labels[active['dataset']]),unsafe_allow_html=True)
     if version>1:st.success("已更新行程："+current_req["event"])
     st.markdown(ui.status_card(result.get("outcome",result["status"]),len(result["itinerary"]),len(result["unknowns"])),unsafe_allow_html=True)
     evidence=answer_evidence(active)

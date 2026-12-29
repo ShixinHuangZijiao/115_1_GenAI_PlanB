@@ -344,6 +344,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
     trace=[]; calls=Counter(); seen=set(); evidence={}; weather=None; rounds=0
     tokens={"input":0,"output":0}
     candidate_plan=None; forced=None; web_actions=0; live=None; live_notes=[]; req=None
+    started_at=datetime.now(TAIPEI)
     def done(plan):
         if dataset=="live" and live is not None and req and req.get("adaptive_search"):
             from live_data import search_live_places,candidate_fits
@@ -402,6 +403,9 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         elif cross or any(x.get("estimated_cost_per_person") is None for x in rows) or plan.get("model_unresolved") or plan["status"]!="planned":outcome="conditional"
         else:outcome="ready"
         plan["outcome"]=outcome
+        if dataset=="live" and req:
+            elapsed=day_plan.elapsed_window(req,started_at)
+            if elapsed:plan["elapsed_window"]=elapsed
         plan["missing_components"]=required
         plan["cross_districts"]=list(dict.fromkeys(p["district"] for p in cross))
         if plan.get("model_unresolved"):plan["unknowns"].extend("AI 提醒（尚未核實）："+x for x in plan["model_unresolved"])

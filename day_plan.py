@@ -13,6 +13,14 @@ def bounds(req):
         start=max(start, min(end, math.ceil((now.hour*60+now.minute+1)/15)*15))
     return start,end
 
+def elapsed_window(req, at):
+    """Snapshot the elapsed part of today's requested window, not on later rerenders."""
+    if req["date"]!=at.date().isoformat():return None
+    start,end=_minutes(req["start_time"]),_minutes(req["end_time"])
+    current=at.hour*60+at.minute
+    if not start<current<end:return None
+    return {"requested_start":hh(start),"effective_start":hh(current),"end":hh(end)}
+
 def slots(req):
     if not req.get("adaptive_search"):return []
     start,end=bounds(req)

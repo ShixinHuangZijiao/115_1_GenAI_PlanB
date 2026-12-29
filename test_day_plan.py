@@ -69,3 +69,12 @@ class DayTests(unittest.TestCase):
         from agent import verify
         import json
         self.assertEqual(verify(json.loads(final(schedule).output_text),q,ev,None,None)["status"],"partial")
+
+    def test_elapsed_window_snapshot(self):
+        from day_plan import elapsed_window
+        from datetime import datetime
+        from tools import TAIPEI
+        now=datetime(2026,12,29,19,25,tzinfo=TAIPEI)
+        q=params(date="2026-12-29",start_time="13:30")
+        self.assertEqual(elapsed_window(q,now),{"requested_start":"13:30","effective_start":"19:25","end":"21:00"})
+        self.assertIsNone(elapsed_window(q|{"date":"2026-12-30"},now))
