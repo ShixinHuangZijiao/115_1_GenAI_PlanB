@@ -19,19 +19,23 @@ STYLES={
  "牛排":(r"牛排|steak",{"steak_house"},"牛排 steak"),
  "素食":(r"素食|蔬食|vegetarian|vegan",{"vegetarian_restaurant","vegan_restaurant"},"素食 蔬食"),
 }
-LABELS={"午餐":"午餐","中餐":"午餐","晚餐":"晚餐","晚飯":"晚餐","中飯":"午餐"}
+LABELS={"午餐":"午餐","中餐":"午餐","中飯":"午餐","午飯":"午餐","中午":"午餐","晚餐":"晚餐","晚飯":"晚餐","晚上":"晚餐"}
+LABEL_PATTERN="|".join(LABELS)
+NEGATIVE=r"不想|不吃|不喜歡|不要|避免|不考慮"
+AFFIRMATIVE=r"想吃|要吃|改吃|換吃|改成|換成|替換成|換為|改為|想要|希望吃|希望"
+REPLACE_VENUE=r"換一家|換一間|換一個|換別家|換其他|換個|換間|換餐廳|改一家|替換餐廳|不要這家|不要這間|不喜歡這家|不喜歡這間"
 
 def detect(text):return [s for s,(pattern,_,_) in STYLES.items() if re.search(pattern,text or "",re.I)]
 
 def parse(notes):
     if not notes:return {}
     # Split on explicit meal labels, preserving generic prefix. Negated cuisine is not a positive request.
-    portions=re.split(r"(午餐|中餐|中飯|晚餐|晚飯)",notes)
+    portions=re.split("("+LABEL_PATTERN+")",notes)
     pref={}
     for i in range(0,len(portions),2):
         text=portions[i];label=LABELS[portions[i-1]] if i else "通用"
-        if re.search(r"不要|不想|不吃|不喜歡|避免",text):
-            positive=re.search(r"(?:但|改|而|只|想)(?:想)?(?:要|吃)(.+)$",text)
+        if re.search(NEGATIVE,text):
+            positive=re.search(r"(?:[，,；;。]|但|而|改|只)\s*(?:我)?(?:想吃|要吃|改吃|換吃|換成|改成|希望吃|希望)(.+)$",text)
             if not positive:continue
             text=positive.group(1)
         styles=detect(text)
@@ -72,14 +76,41 @@ def fits(p,req,label=None):
     return not desired or bool(set(desired).intersection(p.get("meal_styles",[])))
 
 def target(text,rows,evidence):
-    if not text.strip() or not re.search(r"換|改|替換|不要|不喜歡",text):return None,"請說明想替換哪一餐與希望的菜系。"
+    text=text.strip()
+    if not text:return None,"請說明想替換哪一餐與希望的菜系。"
+    if re.search(r"(?:不要|不想|不必|不用|別|不需要)\s*(?:換|改|替換)",text):return None,"你提到不要更換，請確認要改哪一餐，或保留原行程。"
     meals=[r for r in rows if evidence.get(r["place_id"],{}).get("category")=="餐飲"]
-    labels=list(dict.fromkeys(LABELS[x] for x in re.findall(r"午餐|中餐|中飯|晚餐|晚飯",text)))
+    labels=list(dict.fromkeys(LABELS[x] for x in re.findall(LABEL_PATTERN,text)))
     if len(labels)>1:return None,"請一次指定一餐，避免改到其他行程。"
     choices=[r for r in meals if not labels or meal_label(r["start"],r["end"])==labels[0]]
     if len(choices)!=1:return None,"請明確指定要更換的午餐或晚餐；目前無法唯一辨識。"
-    # Detect positive replacement phrase, not the cuisine the user dislikes.
-    tail=re.split(r"換成|改成|換一家|改吃|換吃|替換成|換為|改為",text,maxsplit=1)
-    styles=detect(tail[-1]) if len(tail)>1 else detect(text) if not re.search(r"不喜歡|不要|不吃",text) else []
-    if len(tail)>1 and not styles and not re.fullmatch(r"[\s，。]*(?:別家|其他|另一家|一間|一家|一個|其他餐廳|別的餐廳)?[\s，。]*(?:其他保留|其餘保留)?[\s，。]*",tail[-1]):return None,"指定的菜系尚無可核對分類，請改用明確菜系或只說換一家。"
+    # An affirmative cuisine preference inside the dedicated replacement field is sufficient.
+    # Negative-only cuisine requests are not silently translated to random alternatives.
+    clauses=re.split(r"[，,；;。！？!?]|但|而是",text)
+    positive=[];negative=[];unknown_positive=False;venue_change=False
+    for clause in clauses:
+        clause=clause.strip()
+        if not clause:continue
+        explicit_venue=bool(re.search(REPLACE_VENUE,clause))
+        venue_change|=explicit_venue
+        neg=re.search(NEGATIVE,clause)
+        affirm=re.search(AFFIRMATIVE,clause)
+        if neg and (not affirm or neg.start()<=affirm.start()):
+            # e.g. 不喜歡日式想吃韓式 — only text following a later affirmative verb.
+            later=[m for m in re.finditer(AFFIRMATIVE,clause) if m.start()>=neg.end() and bool(clause[neg.end():m.start()].strip())]
+            if later:
+                first=later[0]; negative.extend(detect(clause[:first.start()]));part=clause[first.end():]
+                found=detect(part);positive.extend(found);unknown_positive|=not found and not explicit_venue
+            else:negative.extend(detect(clause));continue
+        elif affirm:
+            part=clause[affirm.end():];found=detect(part)
+            positive.extend(found);unknown_positive|=not found and not explicit_venue
+        elif not neg:
+            positive.extend(detect(clause))
+    styles=list(dict.fromkeys(positive))
+    if set(styles).intersection(negative):return None,"同時想吃與不想吃相同菜系，請確認新的餐飲偏好。"
+    if len(styles)>1 and not re.search(r"或|皆可|都可以|任一|或者|也可以",text):return None,"偵測到多個菜系，請選一種，或明確說兩種都可以。"
+    if unknown_positive and not styles and not venue_change:return None,"指定菜系尚未辨識，請例如輸入「午餐想吃韓式料理」或「午餐換一家」。"
+    if negative and not styles:return None,"目前只辨識到不想吃的菜系，請指定想吃什麼，或說要換一家。"
+    if not styles and not venue_change:return None,"請輸入想吃的菜系或是否要換一家，例如「我午餐想吃韓式料理」。"
     return (choices[0],styles),None

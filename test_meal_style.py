@@ -19,6 +19,14 @@ class MealStyleTests(unittest.TestCase):
     q=request(notes="午餐義大利麵，晚餐日式料理",start_time="18:00",end_time="21:00")
     self.assertEqual(meal_label(q["start_time"],q["end_time"]),"晚餐")
     self.assertIn("日式料理",query_text(q,["文山區"],"餐飲"))
+ def test_natural_replacement_variants_and_ambiguity(self):
+    lunch={"place_id":"l","start":"12:00","end":"13:00"};dinner={"place_id":"d","start":"18:00","end":"19:00"}
+    rows=[lunch,dinner];ev={"l":{"category":"餐飲"},"d":{"category":"餐飲"}}
+    for text,row,styles in [("我午餐想吃韓式料理",lunch,["韓式料理"]),("我中午想吃韓式料理",lunch,["韓式料理"]),("晚餐想吃日料",dinner,["日式料理"]),("午餐換一家",lunch,[]),("午餐不要日式，想吃韓式",lunch,["韓式料理"]),("午餐想吃韓式或日式",lunch,["日式料理","韓式料理"]),("午餐想吃義大利麵",lunch,["義大利麵"])]:
+        actual,error=target(text,rows,ev);self.assertIsNone(error,text);self.assertEqual(actual,(row,styles),text)
+    for text in ("午餐","換一家","午餐不想吃韓式料理","午餐不要韓式，換一家","午餐不要換","午餐改成韓式但不要韓式","午餐想吃韓式晚餐日式","午餐想吃韓式和日式","午餐想吃未辨識料理"):
+        self.assertIsNotNone(target(text,rows,ev)[1],text)
+    self.assertEqual(parse("中午想吃義大利麵，晚上想吃日料"),{"午餐":["義大利麵"],"晚餐":["日式料理"]})
  def test_actual_cuisine_evidence_not_generic_guess(self):
     q=request(notes="想吃義大利麵")
     pasta=normalize(raw_place(1,"測試義大利麵",typ="italian_restaurant"),q,["文山區"],"餐飲")
