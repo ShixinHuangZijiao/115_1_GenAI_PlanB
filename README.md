@@ -76,3 +76,5 @@ https://shixin-plan-b-agent.streamlit.app/ 已於 2026-12-29 建置，公開及�
 - 設定：雲端 Secrets 或本機忽略的 .env 新增 `GOOGLE_PLACES_API_KEY="你的金鑰"`，不用修改程式或公開金鑰。未設定或服務失敗時沿用原網路/官方來源。正式發佈前限制 Google API Key 使用範圍、配額及 OpenAI 費用警示，每連線預設 20 次規劃（設定 SESSION_PLAN_LIMIT）；這不是跨連線/多使用者或全平台的硬費用上限。Google Maps Demo Key 適用原型測試（每天 100 次且達上限暫停），非正式營運金鑰。一般 Google Cloud Maps 價格按 SKU/欄位，請核對當日定價與帳務專案。
 - 官方文件：[Text Search New](https://developers.google.com/maps/documentation/places/web-service/text-search)、[Place 欄位](https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places)、[定價](https://developers.google.com/maps/billing-and-pricing/pricing)、[Demo Key](https://developers.google.com/maps/demo-key)、[資料政策及來源標示](https://developers.google.com/maps/documentation/places/web-service/policies)。
 - 離線 `python -B -m unittest discover -v`，原 94 項及 11 項 Google 契約/整合案例通過；Google 真實請求 0 次，待金鑰和雲端複驗。
+
+休閒費用獨立於餐費上限：門票未知仍能列為條件式候選，總費用只加已確認金額。新規劃優先不同景點、地下街作備援，並顯示其他時段相符的休閒選項；重排保留原有效地點。

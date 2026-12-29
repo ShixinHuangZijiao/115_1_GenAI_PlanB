@@ -122,6 +122,58 @@ class GooglePlacesTests(unittest.TestCase):
         self.assertLessEqual(sum(x["estimated_cost_per_person"] for x in food),400)
         self.assertEqual(a["result"]["outcome"],"conditional")
         for p in meals+leisure:self.assertNotIn(p["displayName"]["text"],str(f.requests))
+    def test_evening_chooses_unknown_fee_attraction_over_underground(self):
+        q=request(adaptive_search=True,allow_nearby=False,district="中正區",start_time="18:00",end_time="21:00",plan_type="餐飲與休閒",people=2,budget_per_person=400)
+        def r(i,name,typ="museum",lo=None,hi=None):
+            return raw_place(i,name,typ=typ,lo=lo,hi=hi,address=f"臺北市中正區虛構路{i}號")
+        meals=[r(1,"晚餐測試",typ="restaurant",lo=150,hi=200)]
+        leisure=[r(2,"台北地下街",typ="shopping_mall",lo=0,hi=0),r(3,"獨立展館"),r(4,"電影館",typ="movie_theater",lo=450,hi=500)]
+        f=Fake([places(),places("室內休閒"),final([])])
+        with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(leisure)]) as h:
+            a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
+        self.assertEqual(h.call_count,2)
+        rows=a["result"]["itinerary"]; e={x["id"]:x for x in a["google_evidence"]}
+        self.assertEqual(len(rows),2,a["result"])
+        self.assertEqual(e[rows[0]["place_id"]]["category"],"餐飲")
+        self.assertEqual(rows[0]["estimated_cost_per_person"],200)
+        self.assertNotEqual(e[rows[1]["place_id"]]["name"],"台北地下街")
+        # Fresh plan may choose another attraction, including unknown admission, not use meal cap.
+        first_id=rows[1]["place_id"]
+        f2=Fake([places(),places("室內休閒"),final([])])
+        with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(leisure)]):
+            b=run_agent(f2,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY,fresh_avoid_ids=(first_id,))
+        other=b["result"]["itinerary"][1]
+        self.assertNotEqual(other["place_id"],first_id)
+        self.assertEqual({rows[1]["estimated_cost_per_person"],other["estimated_cost_per_person"]},{None,500})
+        self.assertEqual(b["result"]["outcome"],"conditional")
+        for p in leisure:self.assertNotIn(p["displayName"]["text"],str(f2.requests))
+    def test_long_day_unknown_second_leisure_is_scheduled_not_free(self):
+        q=params(); meals=[raw_place(1,"午餐",lo=100,hi=170),raw_place(2,"晚餐",lo=100,hi=170)]
+        leisure=[raw_place(3,"展館一",lo=10,hi=20,typ="museum"),raw_place(4,"展館二",lo=None,hi=None,typ="art_gallery")]
+        f=Fake([places(),places("室內休閒"),final([])])
+        with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(leisure)]) as h:
+            a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
+        self.assertEqual(h.call_count,2)
+        rows=a["result"]["itinerary"]
+        self.assertEqual(len(rows),4,a["result"])
+        self.assertEqual(sum(x["estimated_cost_per_person"] is None for x in rows),1)
+        self.assertEqual(a["result"]["outcome"],"conditional")
+        self.assertEqual(a["result"]["missing_components"],[])
+        self.assertTrue(any("費用待確認" in x for x in a["result"]["unknowns"]))
+    def test_verified_official_fixed_fallback_replaced_by_unknown_admission(self):
+        from agent import repair_live_plan,verify
+        q=request(adaptive_search=True,allow_nearby=False,district="中正區",start_time="18:00",end_time="21:00",plan_type="餐飲與休閒",budget_per_person=400)
+        def r(i,name,typ,lo,hi):
+            return normalize(raw_place(i,name,typ=typ,lo=lo,hi=hi,address=f"臺北市中正區虛構路{i}號"),q,["中正區"],"餐飲" if typ=="restaurant" else "休閒")
+        food=r(1,"晚餐","restaurant",100,200); fallback=r(2,"台北地下街","shopping_mall",0,0); alternative=r(3,"夜間藝術展","art_gallery",None,None)
+        fallback.update(id="official-mall",source_ids=["official-mall"],retrieval_method="official_http")
+        e={p["id"]:p for p in (food,fallback,alternative)}
+        proposal=json.loads(final([item(food["id"],200,"18:00","19:00"),item(fallback["id"],0,"19:15","20:15")]).output_text)
+        original=verify(proposal,q,e,None,None)
+        fixed,_=repair_live_plan(original,q,e,None,None)
+        self.assertEqual(fixed["itinerary"][1]["place_id"],alternative["id"])
+        self.assertIsNone(fixed["itinerary"][1]["estimated_cost_per_person"])
+        self.assertEqual(fixed["status"],"partial")
     def test_google_failure_falls_back_to_web(self):
         q=request(adaptive_search=True,allow_nearby=False)
         v=venue();rid=identity(v["name"],v["address"])

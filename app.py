@@ -81,7 +81,7 @@ with st.container(key="plan_form_shell"):
             notes=st.text_area("額外需求（選填）",max_chars=200,placeholder="例如想先吃飯，再找室內景點")
             submit=st.form_submit_button("開始規劃",disabled=not (authorized and permit_plan),type="primary",use_container_width=True)
 
-def execute(req,data,prior=None,prior_names=()):
+def execute(req,data,prior=None,prior_names=(),fresh_avoid_ids=()):
     if not (authorized and permit_plan):return None
     st.session_state.plan_requests+=1
     n=MAX_API_CALLS
@@ -90,7 +90,7 @@ def execute(req,data,prior=None,prior_names=()):
         from openai import OpenAI
         client=OpenAI(api_key=key,max_retries=0,timeout=60)
         with st.status("正在準備規劃…",expanded=True) as progress:
-            answer=run_agent(client,model,req,dataset=data,previous=prior,round_budget=n,web_model=setting("OPENAI_WEB_SEARCH_MODEL") or model,previous_names=prior_names,progress=lambda label:progress.update(label=label),google_places_key=google_key or None)
+            answer=run_agent(client,model,req,dataset=data,previous=prior,round_budget=n,web_model=setting("OPENAI_WEB_SEARCH_MODEL") or model,previous_names=prior_names,progress=lambda label:progress.update(label=label),google_places_key=google_key or None,fresh_avoid_ids=fresh_avoid_ids)
             progress.update(label="行程已整理" if answer["result"].get("outcome")=="ready" else "查詢完成，請查看尚待核對的項目",state="complete",expanded=False)
         used=answer["model_calls"]
         st.session_state.google_calls+=answer.get("google_calls",0)
@@ -105,7 +105,8 @@ if submit:
     if dataset=="live" and req["plan_type"]=="餐飲" and re.search(r"(再|接著|然後|之後).{0,12}(景點|休閒|室內|逛|看展|電影)",notes) and not re.search(r"(不需要|不要|不用).{0,6}(景點|休閒|室內|逛|看展|電影)",notes):
         req["plan_type"]="餐飲與休閒"
         st.info("已依額外需求調整為餐飲與休閒。")
-    answer=execute(req,dataset)
+    fresh_avoid_ids=tuple(i["place_id"] for i in st.session_state.get("active_answer",{}).get("result",{}).get("itinerary",[]))
+    answer=execute(req,dataset,fresh_avoid_ids=fresh_avoid_ids)
     if answer is not None:
         st.session_state.active_request=req
         st.session_state.active_answer=answer
@@ -115,7 +116,7 @@ if submit:
         st.session_state.replans=0
         st.rerun()
 def answer_evidence(answer):
-    return {**{p["id"]:p for t in answer.get("trace",[]) for p in t.get("results",{}).get("results",[])},**{p["id"]:p for p in answer.get("google_evidence",[])}}
+    return {**{p["id"]:p for t in answer.get("trace",[]) for p in t.get("results",{}).get("results",[])},**{p["id"]:p for p in answer.get("leisure_evidence",[])},**{p["id"]:p for p in answer.get("google_evidence",[])}}
 
 def map_url(address,origin=None,transport="步行"):
     if origin:
@@ -323,6 +324,17 @@ if "active_answer" in st.session_state:
                 for h in st.session_state.revision_history[:-1]:
                     st.write(h["event"])
                     display_plan(h["before"],h["request"],compact=True)
+    if evidence:
+        from live_data import candidate_fits
+        chosen={i["place_id"] for i in result["itinerary"]}
+        alternatives=[p for p in evidence.values() if p.get("category") in ("室內休閒","戶外休閒") and p["id"] not in chosen and candidate_fits(p,current_req)]
+        if alternatives:
+            with st.expander("其他可考慮的休閒地點（時段相符，門票另計）",expanded=True):
+                for n,p in enumerate(alternatives):
+                    price=p.get("price_max")
+                    st.write(p["name"],p.get("address",""),"費用待確認（不是免費）" if price is None else f"每人預估費用 NT$ {price}")
+                    st.caption(("Google Maps｜" if google_row(p) else "")+p.get("opening_hours","")+"；若為戶外仍需核對天氣與實際停留時段。")
+                    if ui.public_link(p.get("source_url")):st.link_button("查看地點 ↗",p["source_url"],key=f"leisure_alternative_{version}_{n}")
     if (result["status"]!="planned" or active.get("google_evidence")) and evidence:
         with st.expander("已查到的候選資料（不代表已排入行程）"):
             for n,p in enumerate(evidence.values()):

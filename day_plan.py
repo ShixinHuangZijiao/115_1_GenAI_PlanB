@@ -82,6 +82,12 @@ def brand_key(p):
     # Common branch suffix after delimiter; avoid merging unrelated shops on the same street.
     return re.split(r"[｜|（(]",name,maxsplit=1)[0].strip() or p.get("id","")
 
+def leisure_priority(p, avoid=()):
+    if p.get("category")=="餐飲":return 0
+    # Do not let the hard-coded generic fallback dominate real visitable venues.
+    fallback="地下街" in p.get("name","")
+    return (0 if fallback else 40)+(0 if p.get("id") in avoid else 12)
+
 def candidate_count(req, category, candidates, distinct=False):
     """Enough distinct candidates, matching meal periods and total cost."""
     targets=[s for s in slots(req) if s[1]==category]
@@ -90,7 +96,7 @@ def candidate_count(req, category, candidates, distinct=False):
     for label,cat,lo,hi,_ in targets:
         pool=[]
         for p in candidates:
-            if p.get("price_max") is None:continue
+            if cat=="餐飲" and p.get("price_max") is None:continue
             for a0,b0,c0 in p.get("schedule_windows",[]):
                 from live_data import clock
                 a,b,c=clock(a0),clock(b0,True),clock(c0,True)
@@ -106,7 +112,7 @@ def candidate_count(req, category, candidates, distinct=False):
         return False
     return traverse(0,set(),0,set())
 
-def build(req,evidence,weather,verified,previous):
+def build(req,evidence,weather,verified,previous,fresh_avoid_ids=()):
     """Bounded beam search over verified candidates only, no artificial venues."""
     from agent import normal_open,weather_covers,verify
     from live_data import NEARBY_DISTRICTS
@@ -122,7 +128,7 @@ def build(req,evidence,weather,verified,previous):
         for p in evidence.values():
             pc=p.get("category");price=p.get("price_max")
             if not pc or (pc=="餐飲")!=(cat=="餐飲") or p["id"] in req["exclude_ids"] or p.get("district") not in allowed:continue
-            if price is None and cat=="餐飲" or price is not None and price>req["budget_per_person"]:continue
+            if cat=="餐飲" and (price is None or price>req["budget_per_person"]):continue
             if pc=="戶外休閒" and (req.get("rain_active") or req["event"]=="下雨" or "室內" in req.get("notes","") or p.get("district")!=req["district"]):continue
             lens=(90,75,60,45) if cat=="餐飲" else (150,120,90,60,45,30)
             for a in range(lo,hi-29,15):
@@ -131,7 +137,7 @@ def build(req,evidence,weather,verified,previous):
                     if b>hi or not normal_open(p,req["date"],hh(a),hh(b)):continue
                     if pc=="戶外休閒" and not weather_covers(weather,req["date"],hh(a),hh(b)):continue
                     row={"place_id":p["id"],"start":hh(a),"end":hh(b),"estimated_cost_per_person":price,"source_ids":p["source_ids"]}
-                    q=(15 if p.get("district")==req["district"] else 0)+(12 if price is not None else 0)+(8 if p["id"] in prior else 0)+(3 if p["id"] in old else 0)-abs(a-anchor)/30+min(length,120)/12
+                    q=(15 if p.get("district")==req["district"] else 0)+(12 if cat=="餐飲" and price is not None else 0)+(70 if p["id"] in prior else 0)+(3 if p["id"] in old and cat=="餐飲" else 0)+leisure_priority(p,fresh_avoid_ids)-abs(a-anchor)/30+min(length,120)/12
                     options.append((row,a,b,q,price or 0))
         # Keep all bounded options to avoid dropping a required late opening.
         nxt=[]
@@ -149,7 +155,7 @@ def build(req,evidence,weather,verified,previous):
         states=sorted(nxt,key=lambda v:(-len(v[0]),max(0,v[3]-90),max(0,end-_minutes(v[0][-1]["end"])-60) if v[0] and slot_index==len(targets)-1 and req["plan_type"]!="餐飲" else 0,-v[2],v[1]))[:160]
     def rank(v):
         miss,gaps=coverage(req,v["itinerary"],evidence)
-        return (-len(miss),-len(gaps),-sum(_minutes(b)-_minutes(a) for a,b in gaps),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),len({brand_key(evidence[r["place_id"]]) for r in v["itinerary"] if evidence[r["place_id"]].get("category")=="餐飲"}),len(v["itinerary"]))
+        return (-len(miss),-len(gaps),-sum(_minutes(b)-_minutes(a) for a,b in gaps),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),sum(leisure_priority(evidence[r["place_id"]],fresh_avoid_ids) for r in v["itinerary"]),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),len({brand_key(evidence[r["place_id"]]) for r in v["itinerary"] if evidence[r["place_id"]].get("category")=="餐飲"}),len(v["itinerary"]))
     best=verified
     for rows,_,_,_ in states[:160]:
         park=verified.get("parking")
