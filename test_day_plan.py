@@ -22,7 +22,7 @@ class DayTests(unittest.TestCase):
         meals,leisure=data()
         mid=identity(meals[0]["name"],meals[0]["address"])
         lid=identity(leisure[0]["name"],leisure[0]["address"])
-        f=Fake([search_response(meals),search_response(leisure),places(),places("室內休閒"),final([item(lid,0,"12:30","15:00"),item(mid,169,"15:15","16:15")])])
+        f=Fake([places(),search_response(meals),places("室內休閒"),search_response(leisure),final([item(lid,0,"12:30","15:00"),item(mid,169,"15:15","16:15")])])
         a=run_agent(f,"mock",params(),dataset="live",round_budget=14)["result"]
         self.assertEqual(a["outcome"],"ready",a)
         self.assertEqual(len(a["itinerary"]),4,a)
@@ -34,7 +34,7 @@ class DayTests(unittest.TestCase):
         self.assertGreaterEqual(a["itinerary"][-1]["end"],"20:00")
     def test_long_day_does_not_claim_complete_when_only_two_candidates(self):
         meals,leisure=data(260)
-        f=Fake([search_response(meals[:1]),search_response(leisure[:1]),search_response(meals[:1]),search_response(leisure[:1]),places(),places("室內休閒"),final([])])
+        f=Fake([places(),search_response(meals[:1]),search_response(meals[:1]),places("室內休閒"),search_response(leisure[:1]),search_response(leisure[:1]),final([])])
         a=run_agent(f,"mock",params(),dataset="live",round_budget=14)["result"]
         self.assertEqual(a["outcome"],"partial",a)
         self.assertTrue("午餐" in a["missing_components"] or "晚餐" in a["missing_components"])
@@ -44,7 +44,7 @@ class DayTests(unittest.TestCase):
         affordable,_=data(169)
         for i,p in enumerate(affordable):
             p["name"]+="平價";p["address"]=f"臺北市文山區測試路{i+5}號"
-        f=Fake([search_response(meals),search_response(leisure),search_response(affordable),places(),places("室內休閒"),final([])])
+        f=Fake([places(),search_response(meals),search_response(affordable),places("室內休閒"),search_response(leisure),final([])])
         a=run_agent(f,"mock",params(),dataset="live",round_budget=14)
         self.assertTrue(any(t["arguments"].get("stage")=="targeted_retry" for t in a["trace"]))
         self.assertEqual(a["result"]["outcome"],"ready",a["result"])

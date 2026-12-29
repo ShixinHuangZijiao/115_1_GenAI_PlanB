@@ -19,7 +19,7 @@ class BrowseTests(unittest.TestCase):
     def r(i,name,typ,lo=None,hi=None):return raw_place(i,name,typ=typ,lo=lo,hi=hi,address=f"臺北市中正區虛構路{i}號")
     meals=[r(1,"測試午餐","restaurant",200,350),r(2,"測試晚餐","restaurant",250,450)]
     leisure=[r(3,"測試商場","shopping_mall",None,None),r(4,"測試書店","book_store",500,1000),r(5,"測試電影館","movie_theater",None,None)]
-    f=Fake([places(),places("室內休閒"),final([])])
+    f=Fake([places(district="中正區"),places("室內休閒",district="中正區"),final([])])
     with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(meals),fake_http(leisure)]) as http:
         a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
     self.assertEqual(http.call_count,3)
@@ -53,7 +53,7 @@ class BrowseTests(unittest.TestCase):
     self.assertEqual(fee_status(rows[0]),"free");self.assertTrue(fits(rows[0],q|{"leisure_spending":"免費限定"}))
  def test_failed_google_does_not_invent_retail_or_price(self):
     q=request(adaptive_search=True,plan_type="休閒",leisure_types=["商圈百貨與書店"],leisure_budget=250,allow_nearby=False)
-    f=Fake([search_response([],sources={}),search_response([],sources={})])
+    f=Fake([places("室內休閒"),search_response([],sources={}),search_response([],sources={}),final([])])
     with patch("google_places.httpx.post",return_value=fake_http([],403)):
         a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
     self.assertEqual(a["result"]["itinerary"],[]);self.assertEqual(a["result"]["outcome"],"search_error")

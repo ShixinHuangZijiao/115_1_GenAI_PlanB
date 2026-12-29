@@ -436,6 +436,7 @@ if "active_answer" in st.session_state:
                 if ui.public_link(p.get("source_url")):st.link_button("查看來源 ↗",p["source_url"],key=f"unknown_source_{version}_{p['id']}",use_container_width=True)
     with st.expander("技術與驗收紀錄｜Agent 工具軌跡",expanded=False):
         st.write(f"模型 {active['model_calls']} 次｜工具 {active['tool_calls']} 次｜Google Places {active.get('google_calls',0)} 次｜網路搜尋動作 {active.get('web_actions',0)} 次｜Token：輸入 {active['tokens']['input']} / 輸出 {active['tokens']['output']}")
+        st.caption(f"其中 Agent 決策 {active.get('agent_model_calls',active['model_calls'])} 次｜工具內網路檢索模型 {active.get('web_model_calls',0)} 次。即時資料由已驗證的 Agent 工具觸發。")
         for u in result["unknowns"]:
             if "網路找到" in u or "官方網站即時補查" in u:st.write("• "+u)
         for j,t in enumerate(active["trace"],1):

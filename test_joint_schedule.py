@@ -71,7 +71,7 @@ class JointSchedule(unittest.TestCase):
     bad=[r(3,"極短書店","book_store",None,None,"13:15","14:15"),r(4,"極短商場","shopping_mall",None,None,"17:15","18:00")]
     good=[r(5,"鄰區下午新場館","book_store",None,None,"14:15","16:30"),r(6,"鄰區晚間新商場","shopping_mall",None,None,"18:15","21:00")]
     for i,p in enumerate(good):p["formattedAddress"]=f"臺北市大安區虛構路{i+1}號"
-    f=Fake([search_response([]),*model_outputs()])
+    f=Fake([*model_outputs()[:2],search_response([]),model_outputs()[-1]])
     with patch("google_places.httpx.post",side_effect=[fake_http([l]),fake_http([d]),fake_http(bad),fake_http(bad),fake_http(good)]) as http:
         a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
     self.assertEqual(http.call_count,5);self.assertTrue(any(t["arguments"].get("stage")=="joint_slot_nearby" for t in a["trace"]));self.assertEqual(a["result"]["missing_components"],[]);self.assertIn("大安區",a["result"]["cross_districts"])

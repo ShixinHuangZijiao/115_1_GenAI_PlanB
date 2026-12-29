@@ -4,6 +4,8 @@
 
 現場報告操作順序與預期畫面：[DEMO_GUIDE.md](DEMO_GUIDE.md)。固定驗收使用真實 OpenAI 工具呼叫配合明確標示虛構的資料，真實即時搜尋與外部資料完整性另行驗證。
 
+**審查分支 Agent-first（22:34 修訂）**：先由代理人理解需求、選擇合法工具；資料查詢在對應工具通過驗證後才啟動。餐飲／休閒→Google Places、網路／官方補查；氣象→氣象服務；停車→費率查詢。模型看到獨立來源結果及 Google 候選數，不能看到原始 Google 內容；本機排程只能使用本次已呼叫工具取得證據。搜尋與 Agent 用量分開顯示，總額度仍保留。此分支未部署，原始驗收紀錄屬正式站 498cad9。
+
 ## 功能與架構
 依 SPEC.md 實作初始規劃、Agent 工具選擇、事件應變。使用 Streamlit、OpenAI Responses API、外部公開資料快照、Python 確定性檢查。教師第 14 週精簡版為 Agent 實作參考：https://github.com/shuochenghu/115_1_GenAI-App-Development-Student/tree/main/week14/week14_agent_lite
 

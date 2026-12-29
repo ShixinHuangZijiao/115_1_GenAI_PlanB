@@ -12,8 +12,8 @@ class Fake:
     def create(self,**kwargs):self.requests.append(kwargs);return next(self.outputs)
 def req(**kw):
     return dict(district="文山區",date="2026-12-29",start_time="18:00",end_time="21:00",people=2,budget_per_person=400,transport="步行",parking_budget=80,notes="",event="無",exclude_ids=[],**{})|kw
-def places(cat="餐飲",exclude=None,budget=400,indoor=True):
-    return response(call("search_places",dict(district="文山區",category=cat,budget_per_person=budget,indoor_only=indoor,exclude_ids=exclude or [])))
+def places(cat="餐飲",exclude=None,budget=400,indoor=True,district="文山區"):
+    return response(call("search_places",dict(district=district,category=cat,budget_per_person=budget,indoor_only=indoor,exclude_ids=exclude or [])))
 def park():
     return response(call("search_parking",dict(district="文山區",start_time="18:00",end_time="21:00",max_total_fee=80)))
 def weather():

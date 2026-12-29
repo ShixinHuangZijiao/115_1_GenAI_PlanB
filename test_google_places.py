@@ -100,7 +100,7 @@ class GooglePlacesTests(unittest.TestCase):
         n=normalize(raw,q,["文山區"],"餐飲")
         prior={"itinerary":[item(n["id"],170)],"parking":None,"status":"planned","unknowns":[raw["displayName"]["text"]],"google_used":True}
         v=venue();rid=identity(v["name"],v["address"])
-        f=Fake([search_response([v]),places(),final([item(rid,260)])])
+        f=Fake([places(),search_response([v]),final([item(rid,260)])])
         a=run_agent(f,"mock",q|{"exclude_ids":[n["id"]],"exclude_names":[raw["displayName"]["text"],raw["formattedAddress"]]},dataset="live",round_budget=14,previous=prior,previous_names=(raw["displayName"]["text"],))
         self.assertEqual(a["result"]["outcome"],"ready")
         for x in (raw["displayName"]["text"],raw["formattedAddress"],n["id"]):
@@ -128,7 +128,7 @@ class GooglePlacesTests(unittest.TestCase):
             return raw_place(i,name,typ=typ,lo=lo,hi=hi,address=f"臺北市中正區虛構路{i}號")
         meals=[r(1,"晚餐測試",typ="restaurant",lo=150,hi=200)]
         leisure=[r(2,"台北地下街",typ="shopping_mall",lo=0,hi=0),r(3,"獨立展館"),r(4,"電影館",typ="movie_theater",lo=450,hi=500)]
-        f=Fake([places(),places("室內休閒"),final([])])
+        f=Fake([places(district="中正區"),places("室內休閒",district="中正區"),final([])])
         with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(leisure)]) as h:
             a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
         self.assertEqual(h.call_count,2)
@@ -139,7 +139,7 @@ class GooglePlacesTests(unittest.TestCase):
         self.assertNotEqual(e[rows[1]["place_id"]]["name"],"台北地下街")
         # Fresh plan may choose another attraction, including unknown admission, not use meal cap.
         first_id=rows[1]["place_id"]
-        f2=Fake([places(),places("室內休閒"),final([])])
+        f2=Fake([places(district="中正區"),places("室內休閒",district="中正區"),final([])])
         with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(leisure)]):
             b=run_agent(f2,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY,fresh_avoid_ids=(first_id,))
         other=b["result"]["itinerary"][1]
@@ -177,7 +177,7 @@ class GooglePlacesTests(unittest.TestCase):
     def test_google_failure_falls_back_to_web(self):
         q=request(adaptive_search=True,allow_nearby=False)
         v=venue();rid=identity(v["name"],v["address"])
-        f=Fake([search_response([v]),places(),final([item(rid,260)])])
+        f=Fake([places(),search_response([v]),final([item(rid,260)])])
         with patch("google_places.httpx.post",return_value=fake_http([],403)) as h:
             a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
         self.assertEqual(h.call_count,2)
@@ -186,7 +186,7 @@ class GooglePlacesTests(unittest.TestCase):
         self.assertTrue(all(t["status"]=="unavailable" for t in a["trace"] if t["name"]=="google_places_search"))
     def test_overbudget_range_not_scheduled(self):
         q=request(adaptive_search=True,allow_nearby=False,budget_per_person=100)
-        f=Fake([search_response([]),search_response([]),places(),final([])])
+        f=Fake([places(),search_response([]),search_response([]),final([])])
         with patch("google_places.httpx.post",return_value=fake_http([raw_place(lo=80,hi=170)])):
             a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
         self.assertEqual(a["result"]["itinerary"],[])

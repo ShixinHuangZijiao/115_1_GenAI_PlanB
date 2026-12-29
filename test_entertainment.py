@@ -48,17 +48,17 @@ class EntertainmentTest(unittest.TestCase):
     p=normalize(raw_place(9,"有消費範圍的影城",typ="movie_theater",lo=200,hi=300,address="臺北市中正區虛構路9號"),q,["中正區"],"休閒");self.assertIn("不是實際票價",constraint_reason(p,q))
     rows,_=parse_results({"places":[g|{"price":600,"fee_rate":200,"price_evidence":"每人每小時200元"}]},SOURCES,q,"stamp");self.assertIn("超過",constraint_reason(rows[0],q))
  def test_late_night_exact_request_agent_uses_independent_activity_tariffs(self):
-    q,l,d,u,c,g=fixture();f=Fake([search_response([c]),search_response([g]),*model_outputs()])
+    q,l,d,u,c,g=fixture();f=Fake([*model_outputs()[:2],search_response([c]),search_response([g]),model_outputs()[-1]])
     with patch("google_places.httpx.post",side_effect=[fake_http([l]),fake_http([d]),fake_http(u),fake_http(u),fake_http(u)]) as http:
         a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
     self.assertEqual(http.call_count,5);queries=[x.kwargs["json"]["textQuery"] for x in http.call_args_list]
     self.assertIn("影城",queries[2]);self.assertIn("桌遊店",queries[3]);self.assertIn("23:45",queries[3]);self.assertIn("每人活動費率",queries[3])
     self.assertEqual(a["result"]["missing_components"],[],a["result"]);rows=a["result"]["itinerary"];self.assertEqual(len(rows),4,a["result"])
     self.assertEqual(sum(x["estimated_cost_per_person"] for x in rows),900);self.assertEqual(rows[1]["start"],"15:00");self.assertGreaterEqual(rows[-1]["end"],"22:45")
-    self.assertIn("不得回傳商場",f.requests[0]["input"]);self.assertIn("活動時間",f.requests[1]["input"])
+    self.assertIn("不得回傳商場",f.requests[2]["input"]);self.assertIn("活動時間",f.requests[3]["input"])
     self.assertNotIn(u[0]["displayName"]["text"],str(f.requests))
  def test_impossible_tariffs_do_not_invent_leisure(self):
-    q,l,d,u,c,g=fixture();f=Fake([search_response([]),search_response([]),search_response([]),search_response([]),*model_outputs()])
+    q,l,d,u,c,g=fixture();f=Fake([*model_outputs()[:2],search_response([]),search_response([]),search_response([]),search_response([]),model_outputs()[-1]])
     with patch("google_places.httpx.post",side_effect=[fake_http([l]),fake_http([d]),fake_http(u),fake_http(u),fake_http(u),fake_http(u)]) as http:
         a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
     self.assertLessEqual(http.call_count,6);self.assertLessEqual(a["model_calls"],14);self.assertEqual(len(a["result"]["itinerary"]),2,a["result"])
@@ -67,7 +67,7 @@ class EntertainmentTest(unittest.TestCase):
     self.assertEqual(parse_json_output('備註 {非JSON} 後面 {"places":[],"parking":[]}'),{"places":[],"parking":[]})
     with self.assertRaises(ValueError):parse_json_output('{"places":[{"name":"不完整"}')
  def test_streamlit_full_realistic_synthetic_form(self):
-    q,l,d,u,c,g=fixture();f=Fake([search_response([c]),search_response([g]),*model_outputs()])
+    q,l,d,u,c,g=fixture();f=Fake([*model_outputs()[:2],search_response([c]),search_response([g]),model_outputs()[-1]])
     with patch.dict(os.environ,ENV),patch.dict(sys.modules,{"openai":SimpleNamespace(OpenAI=lambda **kw:f)}),patch("google_places.httpx.post",side_effect=[fake_http([l]),fake_http([d]),fake_http(u),fake_http(u),fake_http(u)]):
         a=init();widget(a.selectbox,"行政區").set_value("中正區");a.date_input[0].set_value(datetime.now(TAIPEI).date()+timedelta(days=1));widget(a.time_input,"開始").set_value(time(12,15));widget(a.time_input,"結束").set_value(time(23,45));widget(a.number_input,"每人餐費上限 NT$").set_value(1000);widget(a.selectbox,"行程內容").set_value("餐飲與休閒");a.multiselect[0].set_value(["其他室內娛樂"]);widget(a.checkbox,"設定獨立休閒預算（不含餐費）").check();widget(a.number_input,"每人整趟休閒預算 NT$").set_value(500);widget(a.button,"開始規劃").click().run(timeout=30)
     self.assertFalse(a.exception);self.assertEqual(a.session_state["active_answer"]["result"]["missing_components"],[]);self.assertEqual(len(a.session_state["active_answer"]["result"]["itinerary"]),4)
