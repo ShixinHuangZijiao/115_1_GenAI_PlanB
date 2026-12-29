@@ -1,0 +1,116 @@
+{
+  "dataset": "demo",
+  "note": "固定合成驗收案例，預期結果不等於真實模型測試紀錄。",
+  "cases": [
+    {
+      "id": 1,
+      "description": "一般行程",
+      "input": {
+        "district": "文山區",
+        "date": "2026-12-29",
+        "start_time": "18:00",
+        "end_time": "21:00",
+        "people": 2,
+        "budget_per_person": 400,
+        "transport": "步行",
+        "parking_budget": 80,
+        "notes": "找餐廳",
+        "event": "無",
+        "exclude_ids": []
+      },
+      "expected": "A 或 B；排除 C，不查停車"
+    },
+    {
+      "id": 2,
+      "description": "多步查詢／開車",
+      "input": {
+        "district": "文山區",
+        "date": "2026-12-29",
+        "start_time": "18:00",
+        "end_time": "21:00",
+        "people": 2,
+        "budget_per_person": 400,
+        "transport": "汽車",
+        "parking_budget": 80,
+        "notes": "安排晚餐",
+        "event": "無",
+        "exclude_ids": []
+      },
+      "expected": "至少兩項工具，P2=60、排除 P1=120"
+    },
+    {
+      "id": 3,
+      "description": "餐廳客滿",
+      "input": {
+        "district": "文山區",
+        "date": "2026-12-29",
+        "start_time": "18:00",
+        "end_time": "21:00",
+        "people": 2,
+        "budget_per_person": 400,
+        "transport": "步行",
+        "parking_budget": 80,
+        "notes": "晚餐",
+        "event": "餐廳客滿",
+        "exclude_ids": [
+          "A"
+        ]
+      },
+      "expected": "選 B 或說明不足；不得選 A"
+    },
+    {
+      "id": 4,
+      "description": "下雨",
+      "input": {
+        "district": "文山區",
+        "date": "2026-12-29",
+        "start_time": "18:00",
+        "end_time": "21:00",
+        "people": 2,
+        "budget_per_person": 400,
+        "transport": "步行",
+        "parking_budget": 80,
+        "notes": "晚餐後安排室內景點",
+        "event": "下雨",
+        "exclude_ids": []
+      },
+      "expected": "不排 L1；若有時段可排 L2"
+    },
+    {
+      "id": 5,
+      "description": "資訊不足",
+      "input": {
+        "district": "文山區",
+        "date": "2026-12-29",
+        "start_time": "18:00",
+        "end_time": "21:00",
+        "people": 2,
+        "budget_per_person": 100,
+        "transport": "步行",
+        "parking_budget": 80,
+        "notes": "找晚餐",
+        "event": "無",
+        "exclude_ids": []
+      },
+      "expected": "partial/insufficient，不編造價格"
+    },
+    {
+      "id": 6,
+      "description": "超出區域",
+      "input": {
+        "district": "桃園區",
+        "date": "2026-12-29",
+        "start_time": "18:00",
+        "end_time": "21:00",
+        "people": 2,
+        "budget_per_person": 400,
+        "transport": "步行",
+        "parking_budget": 80,
+        "notes": "找晚餐",
+        "event": "無",
+        "exclude_ids": []
+      },
+      "expected": "insufficient、模型呼叫 0"
+    }
+  ]
+}

@@ -29,3 +29,10 @@ https://shixin-plan-b-agent.streamlit.app/ 已於 2026-12-29 建置，公開及�
 已建置 `data/real/`、`data/demo/`、`tools.py`，三區各 5 家餐廳與 3 處休閒景點、43 個停車場、216 筆天氣預報快照。來源與限制見 [data/SOURCES.md](data/SOURCES.md)。這不是即時搜尋全網，真實資料與測試資料分開；部分價格及營業時間未知。
 
 執行 `python -B -m unittest -v test_tools`：15/15 PASS，無 OpenAI API 呼叫。測試只涵蓋資料工具，不代表 SPEC 全部 Agent 驗收已通過。使用者另回報 Streamlit 首次真實 API 測試成功，尚未由助理獨立確認。
+
+## Agent 與操作頁面（2026-12-29）
+- OpenAI Responses API + strict Function Calling（3 個白名單工具），模型自行決定調用順序；每次最多 5 次模型呼叫、4 次工具。參數、來源、預算、營業時段、15 分鐘跨地點緩衝由 Python 再查核。
+- 使用既有 SMOKE_TEST_TOKEN 作為操作測試碼；公開頁面僅授權後可觸發模型，每 session 30 次模型請求／5 次重規劃，本程序最多 200 次（非持久化或實際花費硬限制）。store=False、timeout=30、max_retries=0。
+- 網頁：真實/固定驗收資料、規劃與重規劃、前後方案、各次工具 JSON、token 數、下載驗收 JSON。真實資料仍是快照；即時搜尋是後續擴充，不在這版。
+- 離線測試 `python -B -m unittest -v test_tools test_agent test_app`：34/34 PASS。Agent 使用替身，UI 使用假金鑰、假測試碼，未發出真實模型請求。實際雲端 Agent 驗收尚待測試。
+- `questions.json` 為固定驗收預期，並非已取得模型實測結果。
