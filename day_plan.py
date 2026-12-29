@@ -58,11 +58,11 @@ def coverage(req,rows,evidence):
     gaps=[]
     if req["plan_type"]!="餐飲" and rows:
         start,end=bounds(req);cursor=start
-        for row in rows:
+        for i,row in enumerate(rows):
             a,b=_minutes(row["start"]),_minutes(row["end"])
-            if a-cursor>120:gaps.append((hh(cursor),hh(a)))
+            if a-cursor>(60 if i==0 else 120):gaps.append((hh(cursor),hh(a)))
             cursor=max(cursor,b)
-        if end-cursor>120:gaps.append((hh(cursor),hh(end)))
+        if end-cursor>60:gaps.append((hh(cursor),hh(end)))
     return missing,gaps
 
 def candidate_count(req, category, candidates):
@@ -100,7 +100,7 @@ def build(req,evidence,weather,verified,previous):
     prior={x["place_id"]:x for x in (previous or {}).get("itinerary",[])}
     old={x["place_id"]:x for x in verified.get("itinerary",[])}
     states=[([],0,0,0)]
-    for label,cat,lo,hi,anchor in targets:
+    for slot_index,(label,cat,lo,hi,anchor) in enumerate(targets):
         options=[]
         for p in evidence.values():
             pc=p.get("category");price=p.get("price_max")
@@ -128,10 +128,10 @@ def build(req,evidence,weather,verified,previous):
                 if pid in used or a<last+buffer or meal+(price if cat=="餐飲" else 0)>req["budget_per_person"]:continue
                 nxt.append((chosen+[row],meal+(price if cat=="餐飲" else 0),score+q,max(gap,a-last)))
         # Favor valid slot count first, then avoid long gaps and maximize verified quality.
-        states=sorted(nxt,key=lambda v:(-len(v[0]),max(0,v[3]-90),-v[2],v[1]))[:160]
+        states=sorted(nxt,key=lambda v:(-len(v[0]),max(0,v[3]-90),max(0,end-_minutes(v[0][-1]["end"])-60) if v[0] and slot_index==len(targets)-1 and req["plan_type"]!="餐飲" else 0,-v[2],v[1]))[:160]
     def rank(v):
         miss,gaps=coverage(req,v["itinerary"],evidence)
-        return (-len(miss),-len(gaps),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),len(v["itinerary"]))
+        return (-len(miss),-len(gaps),-sum(_minutes(b)-_minutes(a) for a,b in gaps),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),len(v["itinerary"]))
     best=verified
     for rows,_,_,_ in states[:160]:
         park=verified.get("parking")

@@ -31,6 +31,7 @@ class DayTests(unittest.TestCase):
         self.assertEqual(sum(r["estimated_cost_per_person"] for r in a["itinerary"]),338)
         self.assertLessEqual(a["itinerary"][0]["start"],"13:00")
         self.assertGreaterEqual(a["itinerary"][-1]["start"],"17:00")
+        self.assertGreaterEqual(a["itinerary"][-1]["end"],"20:00")
     def test_long_day_does_not_claim_complete_when_only_two_candidates(self):
         meals,leisure=data(260)
         f=Fake([search_response(meals[:1]),search_response(leisure[:1]),search_response(meals[:1]),search_response(leisure[:1]),places(),places("室內休閒"),final([])])
@@ -54,3 +55,17 @@ class DayTests(unittest.TestCase):
         r=params(plan_type="休閒",notes="")
         self.assertEqual(len(slots(r)),3)
         self.assertTrue(all(s[1]=="休閒" for s in slots(r)))
+
+    def test_tail_two_hours_is_not_complete(self):
+        from day_plan import coverage
+        meals,leisure=data()
+        from test_live import SOURCES
+        from live_data import parse_results
+        q=params()
+        rows,_=parse_results({"places":meals+leisure},SOURCES,q,"stamp")
+        ev={p["id"]:p for p in rows}
+        schedule=[item(rows[0]["id"],169,"11:00","12:00"),item(rows[2]["id"],0,"12:15","14:45"),item(rows[3]["id"],0,"15:45","17:15"),item(rows[1]["id"],169,"17:45","19:00")]
+        self.assertEqual(coverage(q,schedule,ev)[1],[("19:00","21:00")])
+        from agent import verify
+        import json
+        self.assertEqual(verify(json.loads(final(schedule).output_text),q,ev,None,None)["status"],"partial")

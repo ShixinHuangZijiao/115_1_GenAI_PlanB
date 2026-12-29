@@ -251,7 +251,7 @@ def verify(plan, req, evidence, weather, previous):
     critical=any(p["estimated_cost_per_person"] is None for p in accepted) or len(accepted)!=len(plan["itinerary"]) or (meal_required and not meal_ok) or (leisure_required and not leisure_ok) or (req["transport"]=="汽車" and park is None)
     day_missing,day_gaps=day_plan.coverage(req,accepted,evidence)
     if day_missing:issues.append("未完成時段："+ "、".join(day_missing));critical=True
-    if day_gaps:issues.append("尚未安排超過兩小時的區間："+ "、".join(a+"–"+b for a,b in day_gaps));critical=True
+    if day_gaps:issues.append("尚未合理安排的時間區間："+ "、".join(a+"–"+b for a,b in day_gaps));critical=True
     # The model proposes a plan; the backend, not its self-reported status, decides completion.
     status=("partial" if park else "insufficient") if not accepted else ("partial" if critical else "planned")
     model_uncertain=[]
