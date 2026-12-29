@@ -189,6 +189,8 @@ if "active_answer" in st.session_state:
     if version>1:st.success("已更新行程："+current_req["event"])
     st.markdown(ui.status_card(result.get("outcome",result["status"]),len(result["itinerary"]),len(result["unknowns"])),unsafe_allow_html=True)
     evidence=answer_evidence(active)
+    if result.get("required_time_slots"):st.caption("本次行程目標："+ " → ".join(result["required_time_slots"])+"；預算為全天餐費合計，保留交通及休息時間。")
+    if result.get("unplanned_gaps"):st.warning("尚未安排的長時段："+ "、".join(x["start"]+"–"+x["end"] for x in result["unplanned_gaps"]))
     if result.get("missing_components"):st.warning("尚缺必要項目："+"、".join(result["missing_components"]))
     if result.get("cross_districts"):st.info("已啟用鄰區備援："+"、".join(result["cross_districts"])+"。跨區交通時間尚未實測，請使用地圖確認，並保留額外移動時間；沒有起點時不能估算實際距離。")
     meal_items=[i for i in result["itinerary"] if evidence.get(i["place_id"],{}).get("category")=="餐飲"]
@@ -204,7 +206,7 @@ if "active_answer" in st.session_state:
     any_cost_known=any(i["estimated_cost_per_person"] is not None for i in result["itinerary"]) or parking_fee is not None
     expected_meal=current_req["plan_type"] in ("餐飲","餐飲與休閒")
     expected_leisure=current_req["plan_type"] in ("休閒","餐飲與休閒")
-    cost_incomplete=meal_wait or leisure_wait or (expected_meal and meal_count==0) or (expected_leisure and leisure_count==0) or (current_req["transport"]=="汽車" and parking_fee is None)
+    cost_incomplete=bool(result.get("missing_components")) or meal_wait or leisure_wait or (expected_meal and meal_count==0) or (expected_leisure and leisure_count==0) or (current_req["transport"]=="汽車" and parking_fee is None)
     with st.container(key="trip_metrics"):
         cols=st.columns(3)
         cols[0].metric("每人餐費",("待確認" if meal_wait else f"NT$ {meal}") if meal_count else ("尚未安排" if expected_meal else "不適用"))

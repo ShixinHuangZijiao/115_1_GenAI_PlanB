@@ -1,0 +1,148 @@
+"""Time-aware itinerary targets for long live trips."""
+from datetime import datetime
+from tools import TAIPEI, _minutes
+import math
+
+def hh(n):
+    return f"{n//60:02d}:{n%60:02d}"
+
+def bounds(req):
+    start,end=_minutes(req["start_time"]),_minutes(req["end_time"])
+    now=datetime.now(TAIPEI)
+    if req["date"]==now.date().isoformat():
+        start=max(start, min(end, math.ceil((now.hour*60+now.minute+1)/15)*15))
+    return start,end
+
+def slots(req):
+    if not req.get("adaptive_search"):return []
+    start,end=bounds(req)
+    duration=end-start
+    notes=req.get("notes","")
+    explicit=("午餐" in notes or "中餐" in notes) and "晚餐" in notes
+    if duration<360 and not explicit:return []
+    typ=req["plan_type"]
+    out=[]
+    if typ in ("餐飲","餐飲與休閒"):
+        for label,a,b,anchor in (("午餐",660,870,720),("晚餐",1020,1320,1110)):
+            lo,hi=max(start,a),min(end,b)
+            if hi-lo>=45:out.append((label,"餐飲",lo,hi,min(max(anchor,lo),hi-45)))
+        if not out:out.append(("餐飲","餐飲",start,end,start))
+    if typ in ("休閒","餐飲與休閒"):
+        count=(3 if duration>=480 else 2) if typ=="休閒" else (2 if duration>=360 else 1)
+        for i in range(count):
+            anchor=start+round((i+1)*duration/(count+1)/15)*15
+            lo=max(start,anchor-120);hi=min(end,anchor+150)
+            if hi-lo>=30:out.append((f"休閒第 {i+1} 站","休閒",lo,hi,anchor))
+    return sorted(out,key=lambda s:s[4])
+
+def coverage(req,rows,evidence):
+    targets=slots(req)
+    if not targets:return [],[]
+    rows=sorted(rows,key=lambda x:x["start"])
+    # Ordered assignment: one real venue can satisfy at most one slot.
+    states={-1:([],[])}
+    for label,cat,lo,hi,_ in targets:
+        nxt={}
+        for last,(matched,miss) in states.items():
+            variants=[(last,matched,miss+[label])]
+            for j in range(last+1,len(rows)):
+                r=rows[j];p=evidence.get(r["place_id"],{})
+                if (p.get("category")=="餐飲")!=(cat=="餐飲"):continue
+                overlap=min(hi,_minutes(r["end"]))-max(lo,_minutes(r["start"]))
+                if overlap>=(45 if cat=="餐飲" else 30):
+                    variants.append((j,matched+[label],miss))
+            for k,m,u in variants:
+                if k not in nxt or len(m)>len(nxt[k][0]):nxt[k]=(m,u)
+        states=nxt
+    matched,missing=max(states.values(),key=lambda v:len(v[0]))
+    gaps=[]
+    if req["plan_type"]!="餐飲" and rows:
+        start,end=bounds(req);cursor=start
+        for row in rows:
+            a,b=_minutes(row["start"]),_minutes(row["end"])
+            if a-cursor>120:gaps.append((hh(cursor),hh(a)))
+            cursor=max(cursor,b)
+        if end-cursor>120:gaps.append((hh(cursor),hh(end)))
+    return missing,gaps
+
+def candidate_count(req, category, candidates):
+    """Enough distinct candidates, matching meal periods and total cost."""
+    targets=[s for s in slots(req) if s[1]==category]
+    if len(targets)<=1:return bool(candidates)
+    eligible=[]
+    for label,cat,lo,hi,_ in targets:
+        pool=[]
+        for p in candidates:
+            if p.get("price_max") is None:continue
+            for a0,b0,c0 in p.get("schedule_windows",[]):
+                from live_data import clock
+                a,b,c=clock(a0),clock(b0,True),clock(c0,True)
+                if min(hi,b)-max(lo,a)>=(45 if cat=="餐飲" else 30) and max(lo,a)<=c:
+                    pool.append(p);break
+        eligible.append(pool)
+    def traverse(i,used,cost):
+        if i==len(eligible):return True
+        for p in eligible[i]:
+            if p["id"] in used:continue
+            c=cost+(p["price_max"] if category=="餐飲" else 0)
+            if c<=req["budget_per_person"] and traverse(i+1,used|{p["id"]},c):return True
+        return False
+    return traverse(0,set(),0)
+
+def build(req,evidence,weather,verified,previous):
+    """Bounded beam search over verified candidates only, no artificial venues."""
+    from agent import normal_open,weather_covers,verify
+    from live_data import NEARBY_DISTRICTS
+    targets=slots(req)
+    if not targets:return verified,None
+    start,end=bounds(req)
+    allowed={req["district"]}|(set(NEARBY_DISTRICTS.get(req["district"],())) if req.get("allow_nearby") else set())
+    prior={x["place_id"]:x for x in (previous or {}).get("itinerary",[])}
+    old={x["place_id"]:x for x in verified.get("itinerary",[])}
+    states=[([],0,0,0)]
+    for label,cat,lo,hi,anchor in targets:
+        options=[]
+        for p in evidence.values():
+            pc=p.get("category");price=p.get("price_max")
+            if not pc or (pc=="餐飲")!=(cat=="餐飲") or p["id"] in req["exclude_ids"] or p.get("district") not in allowed:continue
+            if price is None and cat=="餐飲" or price is not None and price>req["budget_per_person"]:continue
+            if pc=="戶外休閒" and (req.get("rain_active") or req["event"]=="下雨" or "室內" in req.get("notes","") or p.get("district")!=req["district"]):continue
+            lens=(90,75,60,45) if cat=="餐飲" else (150,120,90,60,45,30)
+            for a in range(lo,hi-29,15):
+                for length in lens:
+                    b=a+length
+                    if b>hi or not normal_open(p,req["date"],hh(a),hh(b)):continue
+                    if pc=="戶外休閒" and not weather_covers(weather,req["date"],hh(a),hh(b)):continue
+                    row={"place_id":p["id"],"start":hh(a),"end":hh(b),"estimated_cost_per_person":price,"source_ids":p["source_ids"]}
+                    q=(15 if p.get("district")==req["district"] else 0)+(12 if price is not None else 0)+(8 if p["id"] in prior else 0)+(3 if p["id"] in old else 0)-abs(a-anchor)/30+min(length,120)/12
+                    options.append((row,a,b,q,price or 0))
+        # Keep all bounded options to avoid dropping a required late opening.
+        nxt=[]
+        for chosen,meal,score,gap in states:
+            nxt.append((chosen,meal,score,gap))
+            used={r["place_id"] for r in chosen}
+            last=_minutes(chosen[-1]["end"]) if chosen else start
+            for row,a,b,q,price in options:
+                pid=row["place_id"]
+                buffer=0 if not chosen else (30 if evidence[chosen[-1]["place_id"]].get("district")!=evidence[pid].get("district") else 15)
+                if pid in used or a<last+buffer or meal+(price if cat=="餐飲" else 0)>req["budget_per_person"]:continue
+                nxt.append((chosen+[row],meal+(price if cat=="餐飲" else 0),score+q,max(gap,a-last)))
+        # Favor valid slot count first, then avoid long gaps and maximize verified quality.
+        states=sorted(nxt,key=lambda v:(-len(v[0]),max(0,v[3]-90),-v[2],v[1]))[:160]
+    def rank(v):
+        miss,gaps=coverage(req,v["itinerary"],evidence)
+        return (-len(miss),-len(gaps),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),len(v["itinerary"]))
+    best=verified
+    for rows,_,_,_ in states[:160]:
+        park=verified.get("parking")
+        if req["transport"]=="汽車" and rows:
+            districts={evidence[r["place_id"]].get("district") for r in rows}
+            matches=[p for p in evidence.values() if "estimated_total_fee" in p and p["estimated_total_fee"]<=req["parking_budget"] and len(districts)==1 and p.get("district") in districts]
+            if matches:
+                p=min(matches,key=lambda p:p["estimated_total_fee"]);park={"parking_id":p["id"],"estimated_total_fee":p["estimated_total_fee"],"source_ids":p["source_ids"]}
+            else:park=None
+        proposal={"status":"planned","itinerary":rows,"parking":park,"changes":[],"unknowns":[],"source_ids":[],"stop_reason":"day schedule"}
+        checked=verify(proposal,req,evidence,weather,previous)
+        if rank(checked)>rank(best):best=checked
+    if best is verified:return best,None
+    return best,{"name":"verified_day_schedule_repair","arguments":{"required_slots":[s[0] for s in targets]},"status":"ok","results":{"status":"ok","itinerary":best["itinerary"],"note":"按時段、預算及已核對地點重建全天行程"}}
