@@ -7,12 +7,13 @@ from urllib.parse import urlencode
 import httpx
 from tools import TAIPEI
 from live_data import address_district, NEW_TAIPEI, time_fits
+from leisure import google_subtypes,keywords
 
 ENDPOINT="https://places.googleapis.com/v1/places:searchText"
 FIELD_MASK="places.id,places.displayName,places.formattedAddress,places.googleMapsUri,places.businessStatus,places.currentOpeningHours,places.regularOpeningHours,places.priceRange,places.priceLevel,places.primaryType,places.types,places.attributions"
 MAX_GOOGLE_CALLS=6
 PRICE_LEVELS={"PRICE_LEVEL_FREE":"免費級別","PRICE_LEVEL_INEXPENSIVE":"平價級別","PRICE_LEVEL_MODERATE":"中價級別","PRICE_LEVEL_EXPENSIVE":"高價級別","PRICE_LEVEL_VERY_EXPENSIVE":"極高價級別"}
-INDOOR={"museum","art_gallery","aquarium","book_store","library","shopping_mall","movie_theater","performing_arts_theater","cultural_center","community_center","bowling_alley","indoor_playground"}
+INDOOR={"museum","art_gallery","aquarium","book_store","library","shopping_mall","movie_theater","performing_arts_theater","cultural_center","community_center","bowling_alley","indoor_playground","amusement_center","video_arcade","department_store","billiards_hall","billiard_hall","pool_hall","escape_room"}
 OUTDOOR={"park","national_park","garden","botanical_garden","hiking_area","plaza","playground","zoo","observation_deck"}
 def is_google_id(x):
     return isinstance(x,str) and x.startswith("GPL-")
@@ -100,12 +101,14 @@ def normalize(p,req,scope,category,now=None):
     types=set(x for x in p.get("types",[]) if isinstance(x,str))
     primary=p.get("primaryType","")
     types.add(primary)
+    subtype_tags=google_subtypes(types,name)
     if category=="餐飲":
         if not(any("restaurant" in t for t in types) or types.intersection({"cafe","meal_takeaway","diner","food_court"})):return None
         cat="餐飲";indoor=True
     else:
         if types.intersection(INDOOR):cat="室內休閒";indoor=True
         elif types.intersection(OUTDOOR):cat="戶外休閒";indoor=False
+        elif subtype_tags and "戶外公園景點" not in subtype_tags:cat="室內休閒";indoor=True
         else:return None
     if not indoor and (district!=req["district"] or req.get("rain_active") or req.get("event")=="下雨" or "室內" in req.get("notes","")):return None
     try:windows,hours,regular=_hours(p,req["date"],now)
@@ -123,7 +126,7 @@ def normalize(p,req,scope,category,now=None):
     return {"id":pid,"district":district,"name":name[:150],"address":address[:200],"category":cat,"indoor":indoor,"price_min":lo,"price_max":hi,
             "price_basis":basis,"source_url":url,"hours_source_url":url,"price_source_url":url if hi is not None else None,"source_ids":[pid],"source_kind":"live_web",
             "retrieval_method":"google_places","checked_at":now.isoformat(timespec="seconds"),"schedule_date":req["date"],"schedule_windows":windows,"opening_hours":hours,
-            "availability":"unknown","estimated_google_price":hi is not None,"regular_hours_only":regular,"google_attributions":attrib}
+            "availability":"unknown","leisure_subtypes":subtype_tags if cat!="餐飲" else [],"admission_free":False,"admission_paid":bool(cat!="餐飲" and lo is not None and lo>0),"estimated_google_price":hi is not None,"regular_hours_only":regular,"google_attributions":attrib}
 
 def query_text(req,scope,category,variant=False):
     # No free-form user text, previous venue names or credentials is sent to Google.
@@ -134,6 +137,7 @@ def query_text(req,scope,category,variant=False):
         period=" ".join(target) or ("午餐" if req["end_time"]<="16:00" else "晚餐")
         q="平價 家常餐廳 主餐 小吃 牛肉麵 水餃" if variant else "餐廳 在地小吃 便當 麵飯 平價美食"
         return area+" "+period+" "+q
+    if keywords(req):return area+" "+keywords(req)+(" 營業時間 活動費用" if variant else "")
     return area+(" 室內 展覽 博物館 書店 商場 景點" if not variant else " 美術館 文化中心 圖書館 電影院 休閒景點")
 
 def search_places(key,req,scope,category,variant=False,transport=None):

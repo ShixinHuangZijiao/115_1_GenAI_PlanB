@@ -43,7 +43,7 @@ def empty(reason, status="insufficient"):
 
 def validate_request(req,dataset):
     expected={"district","date","start_time","end_time","people","budget_per_person","transport","parking_budget","notes","event","exclude_ids"}
-    if not isinstance(req,dict) or not expected.issubset(req) or not set(req).issubset(expected|{"plan_type","exclude_names","rain_active","adaptive_search","allow_nearby"}):
+    if not isinstance(req,dict) or not expected.issubset(req) or not set(req).issubset(expected|{"plan_type","exclude_names","rain_active","adaptive_search","allow_nearby","leisure_types","leisure_spending","leisure_budget"}):
         raise ValueError("輸入欄位不符")
     if req["district"] not in DISTRICTS: raise ValueError("超出支援區域")
     date=datetime.strptime(req["date"],"%Y-%m-%d").date()
@@ -63,7 +63,13 @@ def validate_request(req,dataset):
     for flag in ("adaptive_search","allow_nearby"):
         if flag in req and type(req[flag]) is not bool:raise ValueError("搜尋範圍設定格式錯誤")
     if req.get("allow_nearby") and re.search(r"不要跨區|不可跨區|不能跨區|不跨區|限原區|僅限原區|只在"+re.escape(req["district"]),req["notes"]):req={**req,"allow_nearby":False}
-    return {**req,"plan_type":req.get("plan_type","餐飲")}
+    from leisure import SUBTYPES,PREFERENCES
+    types=req.get("leisure_types",[])
+    if not isinstance(types,list) or any(not isinstance(x,str) or x not in SUBTYPES for x in types) or len(types)>len(SUBTYPES):raise ValueError("休閒活動類型錯誤")
+    spending=req.get("leisure_spending","不限"); cap=req.get("leisure_budget")
+    if spending not in PREFERENCES:raise ValueError("休閒費用偏好錯誤")
+    if cap is not None:_number(cap,0,10000)
+    return {**req,"plan_type":req.get("plan_type","餐飲"),"leisure_types":list(dict.fromkeys(types)),"leisure_spending":spending,"leisure_budget":cap}
 
 # Conservative normal hours; specific holiday / exceptional closures still unknown.
 # Time windows below encode published regular schedule and entry deadline (where available).
@@ -179,7 +185,8 @@ def weather_covers(weather,date,s,e):
 
 def verify(plan, req, evidence, weather, previous):
     """Only model-selected verified IDs/time survive; copy price and citations from tools."""
-    issues=[]; accepted=[]; sources=set(); meal_cost=0
+    issues=[]; accepted=[]; sources=set(); meal_cost=0; leisure_cost=0
+    from leisure import constraint_reason,total_fits
     from live_data import NEARBY_DISTRICTS
     allowed={req["district"]}|(set(NEARBY_DISTRICTS.get(req["district"],())) if req.get("allow_nearby") else set())
     start0,end0=req["start_time"],req["end_time"]
@@ -205,6 +212,8 @@ def verify(plan, req, evidence, weather, previous):
             issues.append(p["name"]+"：停留時間不足");continue
         if not normal_open(p,req["date"],s,e):
             issues.append(p["name"]+"：營業時間無法核對");continue
+        why=constraint_reason(p,req)
+        if why:issues.append(p["name"]+"："+why);continue
         if p["price_max"] is None and not (p.get("source_kind")=="live_web" and p["category"]!="餐飲"):
             issues.append(p["name"]+"：價格未知");continue
         if p["price_max"] is None:issues.append(p["name"]+"：暫定休閒地點，費用待確認")
@@ -221,6 +230,9 @@ def verify(plan, req, evidence, weather, previous):
         if p["category"]=="餐飲" and meal_cost+p["price_max"]>req["budget_per_person"]:
             issues.append(p["name"]+"：累計餐費超出預算");continue
         if p["category"]=="餐飲":meal_cost+=p["price_max"]
+        else:
+            if not total_fits(p,req,leisure_cost):issues.append(p["name"]+"：累計休閒費用超過預算");continue
+            leisure_cost+=p["price_max"] or 0
         accepted.append({"start":s,"end":e,"place_id":p["id"],"estimated_cost_per_person":p["price_max"],"source_ids":p["source_ids"]})
         sources.update(p["source_ids"])
     park=None
@@ -286,6 +298,8 @@ def repair_live_plan(verified, req, evidence, weather, previous, fresh_avoid_ids
             if p.get("source_kind")=="live_web" and p.get("district")!=req["district"] and (not req.get("allow_nearby") or cat=="戶外休閒"):continue
             if category=="休閒" and ("室內" in req.get("notes","") or (req["event"]=="下雨" or req.get("rain_active",False))) and cat=="戶外休閒":continue
             price=p.get("price_max")
+            from leisure import fits
+            if not fits(p,req):continue
             if category=="餐飲" and price is not None and price>req["budget_per_person"]:continue
             if category=="餐飲" and price is None:continue
             a=old.get(p["id"]) or prior.get(p["id"])
@@ -383,7 +397,8 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 def norm(v):return re.sub(r"[^\w]","",str(v).lower().replace("臺","台").replace("台灣",""))
                 return norm(p.get("name","")),re.sub(r"^\d{3,5}","",norm(p.get("address","")))
             independent={venue_key(p) for p in evidence.values() if p.get("category")}
-            evidence.update({k:p for k,p in google_pool.items() if venue_key(p) not in independent and time_fits(p,req) and k not in req["exclude_ids"] and (p.get("price_max") is not None or p["category"]!="餐飲")})
+            from leisure import fits
+            evidence.update({k:p for k,p in google_pool.items() if venue_key(p) not in independent and fits(p,req) and time_fits(p,req) and k not in req["exclude_ids"] and (p.get("price_max") is not None or p["category"]!="餐飲")})
         if dataset=="live" and evidence and req:
             prior_reason=plan.get("stop_reason","")
             plan,repair=day_plan.build(req,evidence,weather,plan,previous,fresh_avoid_ids) if day_plan.slots(req) else repair_live_plan(plan,req,evidence,weather,previous,fresh_avoid_ids)
@@ -402,7 +417,9 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         required=[]
         if req:
             if req["plan_type"] in ("餐飲","餐飲與休閒") and not any(evidence.get(x["place_id"],{}).get("category")=="餐飲" for x in rows):required.append("餐飲")
-            if req["plan_type"] in ("休閒","餐飲與休閒") and not any(evidence.get(x["place_id"],{}).get("category") in ("室內休閒","戶外休閒") for x in rows):required.append("休閒")
+            if req["plan_type"] in ("休閒","餐飲與休閒") and not any(evidence.get(x["place_id"],{}).get("category") in ("室內休閒","戶外休閒") for x in rows):
+                required.append("休閒")
+                if req.get("leisure_types") or req.get("leisure_spending")!="不限" or req.get("leisure_budget") is not None:plan["unknowns"].append("未找到符合所選休閒種類、費用與時間的景點；可另行調整類型、費用或時段，不會自動放寬。")
             if req["transport"]=="汽車" and not plan.get("parking"):required.append("停車")
         day_missing,day_gaps=day_plan.coverage(req,rows,evidence) if req else ([],[])
         required.extend(x for x in day_missing if x not in required)
@@ -476,9 +493,18 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             if not google_places_key or category=="停車" or google_calls>=MAX_GOOGLE_CALLS:return
             from google_places import search_places
             if progress:progress("Google Places 查詢"+category+"："+"、".join(scope)+"…")
-            found=search_places(google_places_key,req,scope,category,variant)
-            google_calls+=found["calls"]
-            google_pool.update({p["id"]:p for p in found["rows"]})
+            from leisure import selected
+            chosen=selected(req) if category=="休閒" else []
+            # OR selection: individual keyword searches for selected categories, within the existing hard cap.
+            search_reqs=[req|{"leisure_types":[x]} for x in chosen] if 1<len(chosen)<=4 and stage=="primary" else [req]
+            found_rows=[]; found={"status":"insufficient","http_status":None,"calls":0}
+            for search_req in search_reqs:
+                if google_calls>=MAX_GOOGLE_CALLS:break
+                r=search_places(google_places_key,search_req,scope,category,variant)
+                google_calls+=r["calls"];found_rows.extend(r["rows"]);found=r
+            found["rows"]=found_rows
+            if found_rows:found["status"]="ok"
+            google_pool.update({p["id"]:p for p in found_rows})
             # Aggregate status only in the trace and model context, not Google content.
             count=len(found["rows"])
             note=category+" Google Places "+stage+"："+str(count)+" 筆；細節僅於畫面顯示，不傳模型。"

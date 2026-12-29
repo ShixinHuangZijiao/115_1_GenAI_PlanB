@@ -76,6 +76,11 @@ with st.container(key="plan_form_shell"):
             transport=a.selectbox("交通",["步行","大眾運輸","汽車"])
             parking_budget=b.number_input("停車總費用上限 NT$",0,500,80,step=10)
             plan_type=st.selectbox("行程內容",["餐飲","休閒","餐飲與休閒"])
+            from leisure import SUBTYPES,PREFERENCES
+            leisure_types=st.multiselect("想安排的休閒活動（不選即不限）",list(SUBTYPES),disabled=dataset!="live")
+            leisure_spending=st.radio("休閒費用偏好",PREFERENCES,horizontal=True,disabled=dataset!="live")
+            use_leisure_cap=st.checkbox("設定獨立休閒預算（不含餐費）",disabled=dataset!="live")
+            leisure_cap=st.number_input("每人整趟休閒預算 NT$",0,10000,500,step=50,disabled=dataset!="live")
             if dataset=="live":st.caption("全天時段檢核：長時間行程會依中餐、晚餐與休閒時段完整規劃；每人餐費上限為整趟合計。若選今天且開始時間已過，只規劃現在到結束；測試全天行程請選未來日期。Google Maps 消費區間僅參考，程式按上限估算、未取得上限不視為符合預算。")
             allow_nearby=st.checkbox("找不到合適地點時，可搜尋鄰近行政區（交通需另確認）",value=True,disabled=dataset!="live")
             notes=st.text_area("額外需求（選填）",max_chars=200,placeholder="例如想先吃飯，再找室內景點")
@@ -106,6 +111,7 @@ if submit:
         req["plan_type"]="餐飲與休閒"
         st.info("已依額外需求調整為餐飲與休閒。")
     fresh_avoid_ids=tuple(i["place_id"] for i in st.session_state.get("active_answer",{}).get("result",{}).get("itinerary",[]))
+    if dataset=="live" and req["plan_type"]!="餐飲":req.update(leisure_types=leisure_types,leisure_spending=leisure_spending,leisure_budget=int(leisure_cap) if use_leisure_cap and leisure_spending!="免費限定" else None)
     answer=execute(req,dataset,fresh_avoid_ids=fresh_avoid_ids)
     if answer is not None:
         st.session_state.active_request=req
@@ -328,6 +334,11 @@ if "active_answer" in st.session_state:
         from live_data import candidate_fits
         chosen={i["place_id"] for i in result["itinerary"]}
         alternatives=[p for p in evidence.values() if p.get("category") in ("室內休閒","戶外休閒") and p["id"] not in chosen and candidate_fits(p,current_req)]
+        from leisure import constraint_reason
+        blocked=[p for p in evidence.values() if p.get("category") in ("室內休閒","戶外休閒") and constraint_reason(p,current_req)]
+        if blocked:
+            with st.expander("不符合指定活動或費用的其他參考（未安排）"):
+                for p in blocked:st.write(p["name"],constraint_reason(p,current_req),("Google Maps" if google_row(p) else "公開來源"))
         if alternatives:
             with st.expander("其他可考慮的休閒地點（時段相符，門票另計）",expanded=True):
                 for n,p in enumerate(alternatives):

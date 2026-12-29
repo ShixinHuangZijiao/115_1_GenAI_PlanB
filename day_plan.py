@@ -96,6 +96,8 @@ def candidate_count(req, category, candidates, distinct=False):
     for label,cat,lo,hi,_ in targets:
         pool=[]
         for p in candidates:
+            from leisure import fits
+            if not fits(p,req):continue
             if cat=="餐飲" and p.get("price_max") is None:continue
             for a0,b0,c0 in p.get("schedule_windows",[]):
                 from live_data import clock
@@ -107,8 +109,9 @@ def candidate_count(req, category, candidates, distinct=False):
         if i==len(eligible):return True
         for p in eligible[i]:
             if p["id"] in used or (distinct and category=="餐飲" and brand_key(p) in brands):continue
-            c=cost+(p["price_max"] if category=="餐飲" else 0)
-            if c<=req["budget_per_person"] and traverse(i+1,used|{p["id"]},c,brands|{brand_key(p)}):return True
+            c=cost+(p["price_max"] or 0)
+            cap=req["budget_per_person"] if category=="餐飲" else req.get("leisure_budget")
+            if (cap is None or c<=cap) and traverse(i+1,used|{p["id"]},c,brands|{brand_key(p)}):return True
         return False
     return traverse(0,set(),0,set())
 
@@ -128,6 +131,8 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=()):
         for p in evidence.values():
             pc=p.get("category");price=p.get("price_max")
             if not pc or (pc=="餐飲")!=(cat=="餐飲") or p["id"] in req["exclude_ids"] or p.get("district") not in allowed:continue
+            from leisure import fits
+            if not fits(p,req):continue
             if cat=="餐飲" and (price is None or price>req["budget_per_person"]):continue
             if pc=="戶外休閒" and (req.get("rain_active") or req["event"]=="下雨" or "室內" in req.get("notes","") or p.get("district")!=req["district"]):continue
             lens=(90,75,60,45) if cat=="餐飲" else (150,120,90,60,45,30)
@@ -149,6 +154,9 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=()):
                 pid=row["place_id"]
                 buffer=0 if not chosen else (30 if evidence[chosen[-1]["place_id"]].get("district")!=evidence[pid].get("district") else 15)
                 if pid in used or a<last+buffer or meal+(price if cat=="餐飲" else 0)>req["budget_per_person"]:continue
+                from leisure import total_fits
+                leisure_spent=sum(r["estimated_cost_per_person"] or 0 for r in chosen if evidence[r["place_id"]].get("category")!="餐飲")
+                if not total_fits(evidence[pid],req,leisure_spent):continue
                 repeat=80 if cat=="餐飲" and any(evidence[r["place_id"]].get("category")=="餐飲" and brand_key(evidence[r["place_id"]])==brand_key(evidence[pid]) for r in chosen) else 0
                 nxt.append((chosen+[row],meal+(price if cat=="餐飲" else 0),score+q-repeat,max(gap,a-last)))
         # Favor valid slot count first, then avoid long gaps and maximize verified quality.
