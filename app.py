@@ -86,7 +86,7 @@ with st.container(key="plan_form_shell"):
             notes=st.text_area("額外需求（選填）",max_chars=200,placeholder="例如想先吃飯，再找室內景點")
             submit=st.form_submit_button("開始規劃",disabled=not (authorized and permit_plan),type="primary",use_container_width=True)
 
-def execute(req,data,prior=None,prior_names=(),fresh_avoid_ids=()):
+def execute(req,data,prior=None,prior_names=(),fresh_avoid_ids=(),refresh_google_ids=(),target_meal_id=None,target_avoid_brand=None):
     if not (authorized and permit_plan):return None
     st.session_state.plan_requests+=1
     n=MAX_API_CALLS
@@ -95,7 +95,7 @@ def execute(req,data,prior=None,prior_names=(),fresh_avoid_ids=()):
         from openai import OpenAI
         client=OpenAI(api_key=key,max_retries=0,timeout=60)
         with st.status("正在準備規劃…",expanded=True) as progress:
-            answer=run_agent(client,model,req,dataset=data,previous=prior,round_budget=n,web_model=setting("OPENAI_WEB_SEARCH_MODEL") or model,previous_names=prior_names,progress=lambda label:progress.update(label=label),google_places_key=google_key or None,fresh_avoid_ids=fresh_avoid_ids)
+            answer=run_agent(client,model,req,dataset=data,previous=prior,round_budget=n,web_model=setting("OPENAI_WEB_SEARCH_MODEL") or model,previous_names=prior_names,progress=lambda label:progress.update(label=label),google_places_key=google_key or None,fresh_avoid_ids=fresh_avoid_ids,refresh_google_ids=refresh_google_ids,target_meal_id=target_meal_id,target_avoid_brand=target_avoid_brand)
             progress.update(label="行程已整理" if answer["result"].get("outcome")=="ready" else "查詢完成，請查看尚待核對的項目",state="complete",expanded=False)
         used=answer["model_calls"]
         st.session_state.google_calls+=answer.get("google_calls",0)
@@ -111,6 +111,8 @@ if submit:
         req["plan_type"]="餐飲與休閒"
         st.info("已依額外需求調整為餐飲與休閒。")
     fresh_avoid_ids=tuple(i["place_id"] for i in st.session_state.get("active_answer",{}).get("result",{}).get("itinerary",[]))
+    from meal_style import parse as parse_meals
+    if dataset=="live":req["meal_preferences"]=parse_meals(notes)
     if dataset=="live" and req["plan_type"]!="餐飲":req.update(leisure_types=leisure_types,leisure_spending=leisure_spending,leisure_budget=int(leisure_cap) if use_leisure_cap and leisure_spending!="免費限定" else None)
     answer=execute(req,dataset,fresh_avoid_ids=fresh_avoid_ids)
     if answer is not None:
@@ -255,6 +257,44 @@ if "active_answer" in st.session_state:
     if visible_notes:
         with st.expander("出發前注意事項",expanded=result.get("outcome","ready")!="ready"):
             for u in visible_notes:st.write("• "+u)
+    if current_req.get("meal_preferences"):
+        st.caption("已辨識餐飲偏好："+"；".join(k+"："+"、".join(v) for k,v in current_req["meal_preferences"].items()))
+    if active["dataset"]=="live" and any(evidence.get(i["place_id"],{}).get("category")=="餐飲" for i in result["itinerary"]):
+        st.subheader("只換一餐，其他保留")
+        with st.form("targeted_meal_replan"):
+            change_text=st.text_input("想更換哪一餐？",placeholder="例如：不喜歡午餐餐廳，換成韓式料理，其他保留",max_chars=200)
+            change_meal=st.form_submit_button("只更新這一餐",disabled=not (authorized and permit_plan),use_container_width=True)
+        if change_meal:
+            from meal_style import target,preferences,meal_label
+            choice,error=target(change_text,result["itinerary"],evidence)
+            if error:st.warning(error)
+            else:
+                old,styles=choice; old_id=old["place_id"]
+                newer=dict(current_req);newer["event"]="其他變動"
+                prefs=dict(preferences(newer)); label=meal_label(old["start"],old["end"])
+                if styles:prefs[label]=styles
+                newer["meal_preferences"]=prefs
+                newer["exclude_ids"]=list(dict.fromkeys(newer.get("exclude_ids",[])+[old_id]))
+                prior_names=[];refresh_ids=[]
+                for i in result["itinerary"]:
+                    if i["place_id"]==old_id:continue
+                    p=evidence.get(i["place_id"],{})
+                    if google_row(p) and p.get("google_place_id"):refresh_ids.append((p["google_place_id"],p["category"]))
+                    elif p.get("name"):prior_names.append(p["name"])
+                old_p=evidence.get(old_id,{})
+                if not google_row(old_p):newer["exclude_names"]=list(dict.fromkeys(newer.get("exclude_names",[])+[x for x in (old_p.get("name"),old_p.get("address")) if x]))[:20]
+                st.info("只替換 "+label+"（"+old["start"]+"–"+old["end"]+"），其他地點及時間重新核對後保持不變。")
+                from day_plan import brand_key
+                updated=execute(newer,active["dataset"],result,prior_names,refresh_google_ids=refresh_ids,target_meal_id=old_id,target_avoid_brand=brand_key(old_p) if not styles else None)
+                if updated and updated["result"].get("targeted_replan_ok"):
+                    st.session_state.active_answer=updated;st.session_state.active_request=newer
+                    st.session_state.pop("previous_answer",None);st.session_state.pop("previous_request",None);st.session_state["revision_history"]=[]
+                    st.session_state.replans+=1;st.rerun()
+                elif updated:
+                    st.warning("未能確認同時段符合新菜系的餐廳，或其他原地點無法重新核對；原行程未更動。請調整菜系或時段後再試。")
+                    checked={(x["place_id"],x["start"],x["end"]) for x in updated["result"]["itinerary"]}
+                    missing=[evidence.get(x["place_id"],{}).get("name","原地點")+"（"+x["start"]+"–"+x["end"]+"）" for x in result["itinerary"] if x["place_id"]!=old_id and (x["place_id"],x["start"],x["end"]) not in checked]
+                    if missing:st.caption("尚未確認可原樣保留："+"、".join(missing))
     st.divider()
     st.subheader("臨時變更？",anchor="replan")
     st.markdown('<div class="pb-note"><b>Plan B 時刻</b>　遇到變動不用重來。選擇發生的事，再更新行程，原計畫也會保留供比較。</div>',unsafe_allow_html=True)

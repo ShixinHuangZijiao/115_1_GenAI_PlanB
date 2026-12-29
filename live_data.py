@@ -148,13 +148,15 @@ def parse_results(raw,sources,req,stamp,diag=None):
                 from leisure import web_subtypes
                 type_ev=txt(r.get("type_evidence")) if match_source(r.get("type_source_url"),sources) else ""
                 subtype_tags=web_subtypes(name,type_ev)
+                from meal_style import web_styles
+                meal_tags=web_styles(type_ev+" "+common["price_basis"]) if cat=="餐飲" else []
                 free=bool(price==0 and re.search(r"免門票|免費入場|免費參觀|入場免費|門票免費|免收門票|不收門票",common["price_basis"]))
                 paid=bool(re.search(r"需購票|需付費|必須購票|採收費制|付費入場|須付費|需收費|每局收費|門票另購",common["price_basis"]) and not free) if price is None else price>0
                 if price is None:count("價格證據不足")
                 elif cat=="餐飲" and price>req["budget_per_person"]:count("超預算")
                 if not windows:count("營業時段證據不足")
                 # A known price must represent a specific meal/ticket, not a guessed price class.
-                places.append({**common,"category":cat,"indoor":r.get("indoor") is True and cat!="戶外休閒","price_min":price,"price_max":price,"leisure_subtypes":subtype_tags,"admission_free":free,"admission_paid":paid})
+                places.append({**common,"category":cat,"indoor":r.get("indoor") is True and cat!="戶外休閒","price_min":price,"price_max":price,"leisure_subtypes":subtype_tags,"meal_styles":meal_tags,"admission_free":free,"admission_paid":paid})
             elif req["transport"]=="汽車":
                 hourly=amt(r.get("hourly"),500) if pu in sources and common["price_basis"] else None
                 unit=r.get("unit_minutes")
@@ -203,6 +205,10 @@ def fetch_public_web(client,model,req,previous_names=(),category="餐飲"):
         if category=="餐飲":
             term=f"平價午餐 晚餐 正式主餐 菜單 分店營業時間 每人全天餐費 {req['budget_per_person']} 元；多餐需合計在預算內"
         elif category=="休閒":term="白天及傍晚 景點 展覽 商場 書店 博物館 免費入場 門票 營業時間 不同景點"
+    if category=="餐飲":
+        from meal_style import preferences,keywords as cuisine_keywords
+        query["meal_preferences"]=preferences(req)
+        if cuisine_keywords(req):term=cuisine_keywords(req)+" 菜單 主餐價格 分店營業時間 各餐別"
     if category=="休閒":
         from leisure import keywords
         query.update(leisure_types=req.get("leisure_types",[]),leisure_spending=req.get("leisure_spending","不限"),leisure_budget=req.get("leisure_budget"))
@@ -216,6 +222,7 @@ def fetch_public_web(client,model,req,previous_names=(),category="餐飲"):
     schema_park='{"places":[],"parking":[{"name":"","address":"","date":"YYYY-MM-DD","source_url":"","hours_source_url":"","hours_evidence":"","windows":[{"start":"00:00","end":"24:00","last_entry":"24:00"}],"price_source_url":"","hourly":null,"unit_minutes":null,"uniform_rate":false,"price_evidence":""}]}'
     scope={"餐飲":"只查實際餐廳！不要搜尋景點或停車場。至少找 4 家符合每人預算的不同平價餐廳，優先有公開完整主餐價格與官方分店營業時間的連鎖或獨立餐廳（牛肉麵、丼飯、拉麵、咖哩、平價火鍋等），避免高價餐酒館及無菜單餐廳。針對每家查一份適用指定時段的完整主餐（並明確列出名稱與單價）、必要服務費、營業時段。絕不能用低消、平均消費、下午茶、飲料、沙拉或加購組合替代主餐價格；不確定就 null。即使價格不明仍回傳地點名稱及地址、可核對來源。category 一律餐飲。","休閒":"只查休閒景點，不要查餐廳或停車。優先查詢指定結束時間之前仍營業的具體室內景點、展覽、書店、遊樂場、電影場所、商場；地下街僅為備援，搜尋具體機構的官方營業時間；晚間行程不要回傳下午休館的博物館。若商場/書店一般公共區免門票，需查公開入場證據，不包含購物或付費設施。若費用來源不足但時間明確，仍列候選並標註價格未知。如需求與天氣允許也可回傳戶外。category 填室內休閒或戶外休閒。提供門票或明確免費證據。","停車":"只查汽車停車場的官方費率與營運時段，勿查餐廳或景點。費率若非整段一致不可聲稱 uniform_rate；未明示計費單位填 null。"}[category]
     if targets and category=="休閒":scope=scope.replace("優先查詢指定結束時間之前仍營業的","分別查白天與晚間時段的").replace("晚間行程不要回傳下午休館的博物館。","白天可安排下午休館的博物館，晚間安排仍營業的不同景點。")
+    if category=="餐飲":scope+=" 若有 meal_preferences 須分午餐/晚餐找到指定菜系，通用適用未指定餐別。type_evidence 與 type_source_url 填具體菜系/菜單來源；不得用不相符料理。"
     if category=="休閒":scope+=" 如有指定活動類型，不得改成其他類型。type_evidence 填來源實際可核對的活動類型原文、type_source_url 填該來源；不確定留空。免費需明示免門票，付費需明示票價/活動費，未知不能宣稱免費。指定休閒預算獨立於餐費。"
     prompt=f"""你是台灣在地資料檢索員。此請求只負責「{category}」。
 請以繁體中文關鍵字開始網路搜尋：{city} {scope_text} {term}。{scope}
@@ -291,7 +298,8 @@ def candidate_fits(p,req):
     if p.get("category")=="餐飲" and (price is None or price>req["budget_per_person"]):return False
     if p.get("category")=="戶外休閒" and (req.get("rain_active") or req.get("event")=="下雨" or "室內" in req.get("notes","")):return False
     from leisure import fits
-    return fits(p,req)
+    from meal_style import fits as cuisine_fits
+    return fits(p,req) and cuisine_fits(p,req)
 
 def search_live_places(data,args):
     from day_plan import slots
@@ -300,7 +308,8 @@ def search_live_places(data,args):
     for p in data.get("places",[]):
         if p["category"]!=args["category"] or p["id"] in args["exclude_ids"] or (args["indoor_only"] and not p["indoor"]):continue
         from leisure import fits
-        if req and not fits(p,req):continue
+        from meal_style import fits as cuisine_fits
+        if req and (not fits(p,req) or not cuisine_fits(p,req)):continue
         if p["price_max"] is None or not time_fits(p,req):unknown.append(p)
         elif p["category"]!="餐飲" or p["price_max"]<=args["budget_per_person"]:eligible.append(p)
     conditional=[p for p in unknown if p['category']!='餐飲' and time_fits(p,req)]

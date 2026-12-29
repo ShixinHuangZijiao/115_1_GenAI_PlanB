@@ -3,11 +3,12 @@ import hashlib
 import math
 import re
 from datetime import date, datetime, timedelta
-from urllib.parse import urlencode
+from urllib.parse import urlencode,quote
 import httpx
 from tools import TAIPEI
 from live_data import address_district, NEW_TAIPEI, time_fits
 from leisure import google_subtypes,keywords
+from meal_style import google_styles,keywords as cuisine_keywords
 
 ENDPOINT="https://places.googleapis.com/v1/places:searchText"
 FIELD_MASK="places.id,places.displayName,places.formattedAddress,places.googleMapsUri,places.businessStatus,places.currentOpeningHours,places.regularOpeningHours,places.priceRange,places.priceLevel,places.primaryType,places.types,places.attributions"
@@ -126,7 +127,7 @@ def normalize(p,req,scope,category,now=None):
     return {"id":pid,"district":district,"name":name[:150],"address":address[:200],"category":cat,"indoor":indoor,"price_min":lo,"price_max":hi,
             "price_basis":basis,"source_url":url,"hours_source_url":url,"price_source_url":url if hi is not None else None,"source_ids":[pid],"source_kind":"live_web",
             "retrieval_method":"google_places","checked_at":now.isoformat(timespec="seconds"),"schedule_date":req["date"],"schedule_windows":windows,"opening_hours":hours,
-            "availability":"unknown","leisure_subtypes":subtype_tags if cat!="餐飲" else [],"admission_free":False,"admission_paid":bool(cat!="餐飲" and lo is not None and lo>0),"estimated_google_price":hi is not None,"regular_hours_only":regular,"google_attributions":attrib}
+            "availability":"unknown","google_place_id":raw_id,"meal_styles":google_styles(types,name) if cat=="餐飲" else [],"leisure_subtypes":subtype_tags if cat!="餐飲" else [],"admission_free":False,"admission_paid":bool(cat!="餐飲" and lo is not None and lo>0),"estimated_google_price":hi is not None,"regular_hours_only":regular,"google_attributions":attrib}
 
 def query_text(req,scope,category,variant=False):
     # No free-form user text, previous venue names or credentials is sent to Google.
@@ -134,7 +135,10 @@ def query_text(req,scope,category,variant=False):
     if category=="餐飲":
         from day_plan import slots
         target=[s[0] for s in slots(req) if s[1]=="餐飲"]
-        period=" ".join(target) or ("午餐" if req["end_time"]<="16:00" else "晚餐")
+        label=req.get("query_meal_label")
+        period=label or " ".join(target) or ("午餐" if req["end_time"]<="16:00" else "晚餐")
+        desired=cuisine_keywords(req,label)
+        if desired:return area+" "+period+" "+desired+" 餐廳"+(" 菜單" if variant else "")
         q="平價 家常餐廳 主餐 小吃 牛肉麵 水餃" if variant else "餐廳 在地小吃 便當 麵飯 平價美食"
         return area+" "+period+" "+q
     if keywords(req):return area+" "+keywords(req)+(" 營業時間 活動費用" if variant else "")
@@ -174,3 +178,16 @@ def acceptance_export(answer):
     export["result"]={"status":result["status"],"outcome":result.get("outcome"),"stop_count":len(result["itinerary"]),"missing_components":result.get("missing_components",[])}
     export["trace"]=[{"name":t["name"],"status":t["status"]} for t in answer["trace"]]
     return export
+
+
+def refresh_place(key,raw_id,req,category,transport=None):
+    """Refresh allowed place ID only; returned details remain request-local."""
+    if not isinstance(raw_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,250}",raw_id):return {"status":"unavailable","rows":[],"calls":0}
+    from live_data import NEARBY_DISTRICTS
+    scope=[req["district"]]+(list(NEARBY_DISTRICTS.get(req["district"],[])) if req.get("allow_nearby") else [])
+    try:
+        r=(transport or httpx.get)("https://places.googleapis.com/v1/places/"+quote(raw_id,safe=""),headers={"X-Goog-Api-Key":key,"X-Goog-FieldMask":FIELD_MASK.replace("places.","")},params={"languageCode":"zh-TW","regionCode":"TW"},timeout=12,follow_redirects=False)
+        if r.status_code!=200:return {"status":"unavailable","rows":[],"calls":1}
+        p=normalize(r.json(),req,scope,"餐飲" if category=="餐飲" else "休閒")
+        return {"status":"ok" if p else "insufficient","rows":[p] if p else [],"calls":1}
+    except Exception:return {"status":"unavailable","rows":[],"calls":1}

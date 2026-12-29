@@ -98,6 +98,8 @@ def candidate_count(req, category, candidates, distinct=False):
         for p in candidates:
             from leisure import fits
             if not fits(p,req):continue
+            from meal_style import fits as cuisine_fits
+            if cat=="餐飲" and not cuisine_fits(p,req,label):continue
             if cat=="餐飲" and p.get("price_max") is None:continue
             for a0,b0,c0 in p.get("schedule_windows",[]):
                 from live_data import clock
@@ -133,6 +135,8 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=()):
             if not pc or (pc=="餐飲")!=(cat=="餐飲") or p["id"] in req["exclude_ids"] or p.get("district") not in allowed:continue
             from leisure import fits
             if not fits(p,req):continue
+            from meal_style import fits as cuisine_fits
+            if cat=="餐飲" and not cuisine_fits(p,req,label):continue
             if cat=="餐飲" and (price is None or price>req["budget_per_person"]):continue
             if pc=="戶外休閒" and (req.get("rain_active") or req["event"]=="下雨" or "室內" in req.get("notes","") or p.get("district")!=req["district"]):continue
             lens=(90,75,60,45) if cat=="餐飲" else (150,120,90,60,45,30)
