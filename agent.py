@@ -98,6 +98,8 @@ SCHEDULE={
 def normal_open(p,date,start,end):
     dt=datetime.strptime(date,"%Y-%m-%d")
     pid=p["id"]
+    if p.get("activity_minutes") and _minutes(end)-_minutes(start)!=p["activity_minutes"]:return False
+    if p.get("activity_exact_start") and start!=p["activity_exact_start"]:return False
     if p.get("source_kind")=="live_web":
         return p.get("schedule_date")==date and any(a<=start<end<=b and start<=c for a,b,c in p.get("schedule_windows",[]))
     if pid=="W-L01" and dt.weekday()==3 and dt.day<=7:return False
@@ -222,6 +224,7 @@ def verify(plan, req, evidence, weather, previous):
         if p["price_max"] is None and not (p.get("source_kind")=="live_web" and p["category"]!="餐飲"):
             issues.append(p["name"]+"：價格未知");continue
         if p["price_max"] is None:issues.append(p["name"]+"：暫定休閒地點，費用待確認")
+        if p.get("activity_fee_verified"):issues.append(p["name"]+"：指定活動費用依公告計算；場次供應及額外費用仍待確認。")
         if p.get("browse_assumption"):issues.append(p["name"]+"：僅逛街不購物、未使用付費設施的預算估計；入場費與低消尚未證實。")
         if p["category"]=="戶外休閒":
             safe=not (req["event"]=="下雨" or req.get("rain_active",False)) and weather_covers(weather,req["date"],s,e)
@@ -311,8 +314,9 @@ def repair_live_plan(verified, req, evidence, weather, previous, fresh_avoid_ids
             a=old.get(p["id"]) or prior.get(p["id"])
             spans=[]
             if a:spans.append((_minutes(a["start"]),_minutes(a["end"])))
-            for length in ((60,45) if category=="餐飲" else (60,45,30)):
-                spans.extend((x,x+length) for x in range(start,end-length+1,15))
+            for length in ((p["activity_minutes"],) if p.get("activity_minutes") else ((60,45) if category=="餐飲" else (60,45,30))):
+                starts=[_minutes(p["activity_exact_start"])] if p.get("activity_exact_start") else range(start,end-length+1,15)
+                spans.extend((x,x+length) for x in starts)
             for x,y in dict.fromkeys(spans):
                 if x<start or y>end or not normal_open(p,req["date"],hh(x),hh(y)):continue
                 if datetime.fromisoformat(req["date"]+"T"+hh(x)).replace(tzinfo=TAIPEI)<datetime.now(TAIPEI)-timedelta(minutes=2):continue
@@ -479,7 +483,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         plan["cross_districts"]=list(dict.fromkeys(p["district"] for p in cross))
         if plan.get("model_unresolved"):plan["unknowns"].extend("AI 提醒（尚未核實）："+x for x in plan["model_unresolved"])
         if failed:plan["unknowns"].append("部分即時來源查詢失敗；未找到不代表所有店家都不符合。")
-        return {"result":plan,"trace":trace,"model_calls":rounds,"tool_calls":sum(calls.values()),"tokens":tokens,"dataset":dataset,"web_actions":web_actions,"google_calls":google_calls,"google_evidence":list(google_pool.values()),"leisure_evidence":[p for p in evidence.values() if p.get("category") in ("室內休閒","戶外休閒") and not google_row(p)],"independent_evidence":[p for p in evidence.values() if p.get("category") and not google_row(p)]}
+        return {"result":plan,"trace":trace,"model_calls":rounds,"tool_calls":sum(calls.values()),"tokens":tokens,"dataset":dataset,"web_actions":web_actions,"google_calls":google_calls,"google_evidence":list(google_pool.values()),"leisure_evidence":[p for p in evidence.values() if p.get("category") in ("室內休閒","戶外休閒") and not google_row(p)],"independent_evidence":[p for p in evidence.values() if p.get("category") and not google_row(p)],"independent_leisure_candidates":[p for p in (live or {}).get("places",[]) if p.get("category") in ("室內休閒","戶外休閒")]}
     try: req=validate_request(request,dataset)
     except (ValueError,TypeError,KeyError) as ex:return done(empty("輸入超出範圍或格式錯誤："+str(ex)))
     model_req={**req,"exclude_ids":[i for i in req["exclude_ids"] if not is_google_id(i)]}
@@ -533,8 +537,15 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             if progress:progress("Google Places 查詢"+category+"："+"、".join(scope)+"…")
             from leisure import selected
             chosen=selected(req) if category=="休閒" else []
+            from leisure import entertainment_only
             # OR selection: individual keyword searches for selected categories, within the existing hard cap.
             search_reqs=[req|{"leisure_types":[x]} for x in chosen] if 1<len(chosen)<=4 and stage=="primary" else [req]
+            if category=="休閒" and entertainment_only(req):
+                targets=[s for s in day_plan.slots(req) if s[1]=="休閒"]
+                if stage=="primary":
+                    windows=[[day_plan.hh(x[2]),day_plan.hh(x[3])] for x in targets]
+                    search_reqs=[req|{"query_entertainment_kind":k,"query_slot_window":windows[min(i,len(windows)-1)] if windows else [req["start_time"],req["end_time"]]} for i,k in enumerate(("cinema","games"))]
+                else:search_reqs=[req|{"query_entertainment_kind":"late","query_slot_window":[day_plan.hh(targets[-1][2]),day_plan.hh(targets[-1][3])] if targets else [req["start_time"],req["end_time"]]}]
             if category=="餐飲" and stage=="primary":
                 from meal_style import wanted
                 meals=[x[0] for x in day_plan.slots(req) if x[1]=="餐飲"]
@@ -554,12 +565,13 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             note=category+" Google Places "+stage+"："+str(count)+" 筆；細節僅於畫面顯示，不傳模型。"
             live_notes.append(note)
             trace.append({"name":"google_places_search","arguments":{"category":category,"scope":list(scope),"stage":stage,"meal_label":meal_label,"slot_window":slot_window},"status":found["status"],"results":{"candidate_count":count,"http_status":found.get("http_status"),"note":note}})
-        def web_lookup(category,scope,stage="primary",focus=None):
+        def web_lookup(category,scope,stage="primary",focus=None,entertainment_kind=None):
             nonlocal rounds,web_actions
             if progress:progress("正在搜尋"+category+"："+ "、".join(scope)+"…")
             rounds+=1
             lookup={**model_req,"search_districts":scope}
             if focus:lookup["retry_focus"]=focus
+            if entertainment_kind:lookup["entertainment_search_kind"]=entertainment_kind
             args={"district":req["district"],"date":req["date"],"category":category,"search_districts":list(scope),"stage":stage}
             try:
                 found=fetch_public_web(client,web_model or model,lookup,previous_names,category)
@@ -581,7 +593,10 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             if google_places_key and category!="停車" and not enough(category):
                 google_lookup(category,(req["district"],),"varied_retry",True)
             if not google_places_key or category=="停車" or not enough(category) or (target_meal_id and category=="餐飲" and previous and any(not is_google_id(x["place_id"]) and x["place_id"]!=target_meal_id for x in previous.get("itinerary",[]))):
-                web_lookup(category,(req["district"],))
+                from leisure import entertainment_only
+                web_lookup(category,(req["district"],),entertainment_kind="cinema" if category=="休閒" and entertainment_only(req) else None)
+                if category=="休閒" and entertainment_only(req) and not enough(category) and rounds<round_budget-min(MAX_ROUNDS,len(categories)+2):
+                    web_lookup(category,(req["district"],),"activity_fee_retry",["另找桌遊／電玩／VR具體計價及實際活動時長，優先晚間仍營業；勿用購物中心或僅代幣起價。"],entertainment_kind="games")
             if category in ("餐飲","休閒"):
                 verified=eligible_rows(category)
                 official_previous=any(any(tag in name for tag in ("吉野家","錢都","六宴食堂","台北地下街")) for name in previous_names)
@@ -605,7 +620,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 if enough(category) or not can_retry():continue
                 candidates=[p for p in live["places"] if ((p["category"]=="餐飲")== (category=="餐飲"))][:5] if category!="停車" else []
                 focus=[{"name":p["name"],"missing":[k for k in ("price_max","schedule_windows") if p.get(k) is None or p.get(k)==[]],"reason":"價格或時段不符時改查其他候選"} for p in candidates]
-                web_lookup(category,(req["district"],),"targeted_retry",focus + ["找不同候選，核查完整主餐價格、日期時段或官方費率；較長行程需不同時段與累計餐費預算", *[s[0]+" "+day_plan.hh(s[2])+"–"+day_plan.hh(s[3]) for s in day_plan.slots(req) if s[1]==category]])
+                web_lookup(category,(req["district"],),"targeted_retry",focus + ["找不同候選，核查完整主餐價格、日期時段或官方費率；較長行程需不同時段與累計餐費預算", *[s[0]+" "+day_plan.hh(s[2])+"–"+day_plan.hh(s[3]) for s in day_plan.slots(req) if s[1]==category]],entertainment_kind="late" if category=="休閒" and entertainment_only(req) else None)
             if req.get("allow_nearby"):
                 nearby=NEARBY_DISTRICTS.get(req["district"],())
                 for category in categories:
@@ -620,7 +635,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                     else:scope=nearby if not enough(category) else ()
                     if scope:
                         google_lookup(category,scope,"nearby_fallback",True)
-                        if category=="停車" or not enough(category):web_lookup(category,scope,"nearby_fallback",["維持原預算及日期時段；只查列出的鄰區，回傳實際地址"])
+                        if category=="停車" or not enough(category):web_lookup(category,scope,"nearby_fallback",["維持原預算及日期時段；只查列出的鄰區，回傳實際地址"],entertainment_kind="late" if category=="休閒" and entertainment_only(req) else None)
         # Independent category counts cannot prove that lunch, leisure and dinner fit together.
         # Before model planning, jointly schedule the retrieved candidates locally. No Google data goes to a model.
         if day_plan.slots(req) and not target_meal_id and all(enough(c) for c in categories if c!="停車"):

@@ -7,7 +7,7 @@ from urllib.parse import urlencode,quote
 import httpx
 from tools import TAIPEI
 from live_data import address_district, NEW_TAIPEI, time_fits
-from leisure import google_subtypes,keywords,browse_estimate,BROWSE_TYPES
+from leisure import google_subtypes,keywords,browse_estimate,BROWSE_TYPES,ENTERTAINMENT_QUERIES
 from meal_style import google_styles,keywords as cuisine_keywords
 
 ENDPOINT="https://places.googleapis.com/v1/places:searchText"
@@ -103,6 +103,7 @@ def normalize(p,req,scope,category,now=None):
     primary=p.get("primaryType","")
     types.add(primary)
     subtype_tags=google_subtypes(types,name)
+    if primary in BROWSE_TYPES or primary=="market":subtype_tags=[t for t in subtype_tags if t!="其他室內娛樂"]
     if category=="餐飲":
         if not(any("restaurant" in t for t in types) or types.intersection({"cafe","meal_takeaway","diner","food_court"})):return None
         cat="餐飲";indoor=True
@@ -147,6 +148,7 @@ def query_text(req,scope,category,variant=False):
         return area+" "+period+" "+q
     window=req.get("query_slot_window")
     when=(" "+window[0]+"–"+window[1]+" 營業") if isinstance(window,list) and len(window)==2 else ""
+    if req.get("query_entertainment_kind") in ENTERTAINMENT_QUERIES:return area+" "+ENTERTAINMENT_QUERIES[req["query_entertainment_kind"]]+when
     if keywords(req):return area+" "+keywords(req)+when+(" 營業時間 活動費用" if variant else "")
     return area+when+(" 室內 展覽 博物館 書店 商場 景點" if not variant else " 美術館 文化中心 圖書館 電影院 休閒景點")
 

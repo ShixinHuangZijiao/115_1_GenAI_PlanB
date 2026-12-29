@@ -43,7 +43,7 @@ def slots(req):
         count=(3 if duration>=480 else 2) if typ=="休閒" else (2 if duration>=360 else 1)
         for i in range(count):
             anchor=start+round((i+1)*duration/(count+1)/15)*15
-            lo=max(start,anchor-120);hi=min(end,anchor+150)
+            lo=max(start,anchor-120);hi=end if i==count-1 and end>=1320 else min(end,anchor+150)
             if hi-lo>=30:out.append((f"休閒第 {i+1} 站","休閒",lo,hi,anchor))
     return sorted(out,key=lambda s:s[4])
 
@@ -111,7 +111,7 @@ def candidate_count(req, category, candidates, distinct=False):
             for a0,b0,c0 in p.get("schedule_windows",[]):
                 from live_data import clock
                 a,b,c=clock(a0),clock(b0,True),clock(c0,True)
-                if min(hi,b)-max(lo,a)>=(45 if cat=="餐飲" else 30) and max(lo,a)<=c:
+                if min(hi,b)-max(lo,a)>=(p.get("activity_minutes") or (45 if cat=="餐飲" else 30)) and max(lo,a)<=c:
                     pool.append(p);break
         eligible.append(pool)
     def traverse(i,used,cost,brands):
@@ -147,8 +147,10 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=Non
             if cat=="餐飲" and not cuisine_fits(p,req,label):continue
             if cat=="餐飲" and (price is None or price>req["budget_per_person"]):continue
             if pc=="戶外休閒" and (req.get("rain_active") or req["event"]=="下雨" or "室內" in req.get("notes","") or p.get("district")!=req["district"]):continue
-            lens=(90,75,60,45) if cat=="餐飲" else (150,120,90,60,45,30)
-            for a in range(lo,hi-29,15):
+            lens=(p["activity_minutes"],) if p.get("activity_minutes") else ((90,75,60,45) if cat=="餐飲" else (150,120,90,60,45,30))
+            starts=[_minutes(p["activity_exact_start"])] if p.get("activity_exact_start") else range(lo,hi-29,15)
+            for a in starts:
+                if a<lo:continue
                 for length in lens:
                     b=a+length
                     if b>hi or not normal_open(p,req["date"],hh(a),hh(b)):continue

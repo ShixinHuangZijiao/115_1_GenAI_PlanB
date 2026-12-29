@@ -131,7 +131,7 @@ if submit:
         st.session_state.replans=0
         st.rerun()
 def answer_evidence(answer):
-    return {**{p["id"]:p for t in answer.get("trace",[]) for p in t.get("results",{}).get("results",[])},**{p["id"]:p for p in answer.get("leisure_evidence",[])},**{p["id"]:p for p in answer.get("independent_evidence",[])},**{p["id"]:p for p in answer.get("google_evidence",[])}}
+    return {**{p["id"]:p for t in answer.get("trace",[]) for p in t.get("results",{}).get("results",[])},**{p["id"]:p for p in answer.get("leisure_evidence",[])},**{p["id"]:p for p in answer.get("independent_leisure_candidates",[])},**{p["id"]:p for p in answer.get("independent_evidence",[])},**{p["id"]:p for p in answer.get("google_evidence",[])}}
 
 def map_url(address,origin=None,transport="步行"):
     if origin:
@@ -402,8 +402,18 @@ if "active_answer" in st.session_state:
         from leisure import constraint_reason
         blocked=[p for p in evidence.values() if p.get("category") in ("室內休閒","戶外休閒") and constraint_reason(p,current_req)]
         if blocked:
-            with st.expander("不符合指定活動或費用的其他參考（未安排）"):
-                for p in blocked:st.write(p["name"],constraint_reason(p,current_req),("Google Maps" if google_row(p) else "公開來源"))
+            from leisure import selected,tags
+            matching=[p for p in blocked if not selected(current_req) or set(selected(current_req)).intersection(tags(p))]
+            mismatched=[p for p in blocked if p not in matching]
+            if matching:
+                with st.expander("符合活動類型，但票價／場次／預算尚未確認（未安排）",expanded=bool(result.get("missing_components"))):
+                    for n,p in enumerate(matching):
+                        st.write(p["name"],constraint_reason(p,current_req),("Google Maps" if google_row(p) else "公開來源"))
+                        st.caption((p.get("activity_fee_reason") or p.get("opening_hours") or "營業時段待確認")+"；請核對實際每人票價、活動時長或當日場次，再決定是否加入。")
+                        if ui.public_link(p.get("source_url")):st.link_button("查看場館／票價來源 ↗",p["source_url"],key=f"blocked_leisure_{version}_{n}")
+            if mismatched:
+                with st.expander("不符合所選活動類型（不作推薦）"):
+                    for p in mismatched:st.write(p["name"],constraint_reason(p,current_req),("Google Maps" if google_row(p) else "公開來源"))
         if alternatives:
             with st.expander("其他可考慮的休閒地點（時段相符，門票另計）",expanded=True):
                 for n,p in enumerate(alternatives):

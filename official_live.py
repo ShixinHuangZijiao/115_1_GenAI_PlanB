@@ -151,7 +151,7 @@ def discover_official(req,category):
             try:rows.extend(parse())
             except (ValueError,KeyError,TypeError):pass
         return {"status":"ok" if rows else ("insufficient" if sources else "unavailable"),"places":rows,"sources":sources,"retrieved_at":stamp}
-    if category=="休閒" and req["district"]=="中正區":
+    if category=="休閒" and req["district"]=="中正區" and (not req.get("leisure_types") or "商圈百貨與書店" in req["leisure_types"]):
         try:
             text=fetch_text(MALL);sources={MALL:"臺北市市場處官方台北地下街"}
             rows=mall_rows(text,req,stamp)
