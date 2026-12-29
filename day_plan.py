@@ -25,27 +25,110 @@ def elapsed_window(req, at):
     if not start<current<end:return None
     return {"requested_start":hh(start),"effective_start":hh(current),"end":hh(end)}
 
+MEAL_WINDOWS=(("午餐",660,870,720),("晚餐",1020,1320,1110))
+MEAL_WORDS={"午餐":"午餐","中餐":"午餐","午飯":"午餐","中飯":"午餐","晚餐":"晚餐","晚飯":"晚餐"}
+
+
+def explicit_meals(req):
+    """Meal labels explicitly requested count even on trips under six hours."""
+    notes=req.get("notes", "")
+    labels=set()
+    for m in re.finditer("|".join(MEAL_WORDS),notes):
+        before=notes[max(0,m.start()-14):m.start()]
+        after=notes[m.end():m.end()+10]
+        if re.search(r"(?:不想|不要|不用|不需|不必|無須|不)(?:再|另外|安排|吃|要|規劃|包含)*\s*$",before) or re.match(r"(?:就)?(?:不用|不需|不必|不安排|不規劃|取消)(?:安排|吃|規劃|即可|[，。；]|$)",after):continue
+        labels.add(MEAL_WORDS[m.group()])
+    from meal_style import preferences
+    labels.update(k for k in preferences(req) if k in ("午餐","晚餐"))
+    return labels
+
+
+def leisure_before_meal(req):
+    """Respect explicit leisure-then-meal sequencing, without assuming all leisure must precede it."""
+    notes=req.get("notes", "")
+    for m in re.finditer(r"(?:再|之後|接著|然後|最後|接下來|再來)[^，,。；;！]{0,12}(午餐|中餐|午飯|中飯|晚餐|晚飯)",notes):
+        if re.search(r"休閒|散步|逛|參觀|景點|戶外|室內|遊玩|活動|展覽|公園",notes[:m.start()]):
+            label=MEAL_WORDS[m.group(1)]
+            if label in explicit_meals(req):return label
+    return None
+
+
+def indoor_required(req):
+    if req.get("rain_active") or req.get("event")=="下雨":return True
+    notes=req.get("notes","")
+    # Conditional fallback is not an unconditional indoor requirement.
+    pending_rain=False
+    for clause in re.split(r"[，,。；;！]",notes):
+        if re.search(r"(?:若|如果|假如|遇到|碰到).*?(?:下雨|降雨|雨天|天氣不佳|天氣不好)|(?:下雨|雨天|降雨).*?(?:則|就|才|改|時)",clause):
+            pending_rain="室內" not in clause
+            continue
+        if pending_rain and re.match(r"\s*(?:則|就|才|改|優先)",clause):
+            pending_rain=False
+            continue
+        pending_rain=False
+        if re.search(r"不(?:想|要|需|必)(?:安排|去)?室內|室內.{0,8}戶外.{0,8}(?:都|皆|均)?可|戶外.{0,8}室內.{0,8}(?:都|皆|均)?可",clause):continue
+        if "室內" in clause or re.search(r"(?:不要|不想|禁止|避免)(?:去|安排)?戶外",clause):return True
+    return False
+
+
+def outdoor_requested(req):
+    return not indoor_required(req) and bool(re.search(r"戶外|公園",req.get("notes","")))
+
+
+def requested_free_windows(req):
+    """Only explicitly timed free/rest intervals count as intentional unallocated time."""
+    notes=req.get("notes","")
+    time_range=r"(?P<a>(?:[01]?[0-9]|2[0-3]):[0-5][0-9])\s*(?:至|到|[-–—~～])\s*(?P<b>(?:[01]?[0-9]|2[0-3]):[0-5][0-9])"
+    free=r"(?:自由活動|自由時間|自行安排|休息時間|留白)"
+    windows=[]
+    for pattern in (free+r"[^，。；]{0,8}"+time_range,time_range+r"[^，。；]{0,8}"+free):
+        for m in re.finditer(pattern,notes):
+            a,b=(sum(int(v)*unit for v,unit in zip(m.group(k).split(":"),(60,1))) for k in ("a","b"))
+            if a<b:windows.append((a,b))
+    return sorted(set(windows))
+
+
 def slots(req):
     if not req.get("adaptive_search"):return []
     start,end=bounds(req)
     duration=end-start
-    notes=req.get("notes","")
-    explicit=("午餐" in notes or "中餐" in notes) and "晚餐" in notes
+    explicit=explicit_meals(req)
     if duration<360 and not explicit:return []
     typ=req["plan_type"]
     out=[]
     if typ in ("餐飲","餐飲與休閒"):
-        for label,a,b,anchor in (("午餐",660,870,720),("晚餐",1020,1320,1110)):
+        for label,a,b,anchor in MEAL_WINDOWS:
+            if duration<360 and label not in explicit:continue
             lo,hi=max(start,a),min(end,b)
             if hi-lo>=45:out.append((label,"餐飲",lo,hi,min(max(anchor,lo),hi-45)))
+            elif label in explicit:
+                # No feasible meal slot: keep the required target as an empty/short window,
+                # so an earlier generic meal cannot be considered a compliant dinner.
+                lo=min(end,max(start,lo));hi=max(lo,min(end,hi))
+                out.append((label,"餐飲",lo,hi,lo))
         if not out:out.append(("餐飲","餐飲",start,end,start))
+    order=leisure_before_meal(req)
     if typ in ("休閒","餐飲與休閒"):
         count=(3 if duration>=480 else 2) if typ=="休閒" else (2 if duration>=360 else 1)
         for i in range(count):
             anchor=start+round((i+1)*duration/(count+1)/15)*15
             lo=max(start,anchor-120);hi=end if i==count-1 and end>=1320 else min(end,anchor+150)
+            ordered=next((x for x in out if x[0]==order),None) if order and i==0 else None
+            if ordered:
+                lo=start
+                # Leave the minimum meal stay and transfer before the requested meal deadline.
+                hi=min(hi,ordered[3]-60)
+                anchor=min(anchor,max(lo,ordered[4]-90),max(lo,hi-30))
             if hi-lo>=30:out.append((f"休閒第 {i+1} 站","休閒",lo,hi,anchor))
+            elif ordered:out.append((f"休閒第 {i+1} 站","休閒",lo,max(lo,hi),lo))
     return sorted(out,key=lambda s:s[4])
+
+
+def meal_in_required_window(req,s,e):
+    if not req.get("adaptive_search") or not explicit_meals(req):return True
+    targets=[x for x in slots(req) if x[1]=="餐飲"]
+    return not targets or any(min(hi,_minutes(e))-max(lo,_minutes(s))>=45 for _,_,lo,hi,_ in targets)
+
 
 def coverage(req,rows,evidence):
     targets=slots(req)
@@ -71,15 +154,30 @@ def coverage(req,rows,evidence):
             states=nxt
         _,miss=max(states.values(),key=lambda v:len(v[0]))
         missing.extend(miss)
+    ordered=leisure_before_meal(req)
+    dinner=next((t for t in targets if t[0]==ordered),None)
+    preceding=next((t for t in targets if t[1]=="休閒"),None)
+    if dinner and preceding and dinner[0] not in missing and preceding[0] not in missing:
+        def fits_slot(r,t):
+            p=evidence.get(r["place_id"],{})
+            return (p.get("category")=="餐飲")== (t[1]=="餐飲") and min(t[3],_minutes(r["end"]))-max(t[2],_minutes(r["start"]))>=(45 if t[1]=="餐飲" else 30)
+        if not any(fits_slot(visit,preceding) and fits_slot(meal,dinner) and _minutes(visit["end"])<=_minutes(meal["start"]) for visit in rows for meal in rows):missing.append(preceding[0])
     missing.sort(key=lambda label:next(i for i,t in enumerate(targets) if t[0]==label))
     gaps=[]
     if req["plan_type"]!="餐飲" and rows:
         start,end=bounds(req);cursor=start
+        free=requested_free_windows(req)
+        def record_gap(lo,hi,threshold):
+            segments=[(lo,hi)]
+            for a,b in free:
+                segments=[piece for x,y in segments for piece in ((x,min(y,a)),(max(x,b),y)) if piece[1]>piece[0]] if segments else []
+            for x,y in segments:
+                if y-x>threshold:gaps.append((hh(x),hh(y)))
         for i,row in enumerate(rows):
             a,b=_minutes(row["start"]),_minutes(row["end"])
-            if a-cursor>(60 if i==0 else 120):gaps.append((hh(cursor),hh(a)))
+            record_gap(cursor,a,60 if i==0 else 120)
             cursor=max(cursor,b)
-        if end-cursor>60:gaps.append((hh(cursor),hh(end)))
+        record_gap(cursor,end,60)
     return missing,gaps
 
 def brand_key(p):
@@ -131,6 +229,7 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=Non
     targets=_targets or slots(req)
     if not targets:return verified,None
     start,end=bounds(req)
+    free=requested_free_windows(req)
     allowed={req["district"]}|(set(NEARBY_DISTRICTS.get(req["district"],())) if req.get("allow_nearby") else set())
     prior={x["place_id"]:x for x in (previous or {}).get("itinerary",[])}
     old={x["place_id"]:x for x in verified.get("itinerary",[])}
@@ -146,17 +245,17 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=Non
             from meal_style import fits as cuisine_fits
             if cat=="餐飲" and not cuisine_fits(p,req,label):continue
             if cat=="餐飲" and (price is None or price>req["budget_per_person"]):continue
-            if pc=="戶外休閒" and (req.get("rain_active") or req["event"]=="下雨" or "室內" in req.get("notes","") or p.get("district")!=req["district"]):continue
+            if pc=="戶外休閒" and (indoor_required(req) or p.get("district")!=req["district"]):continue
             lens=(p["activity_minutes"],) if p.get("activity_minutes") else ((90,75,60,45) if cat=="餐飲" else (150,120,90,60,45,30))
             starts=[_minutes(p["activity_exact_start"])] if p.get("activity_exact_start") else range(lo,hi-29,15)
             for a in starts:
                 if a<lo:continue
                 for length in lens:
                     b=a+length
-                    if b>hi or not normal_open(p,req["date"],hh(a),hh(b)):continue
+                    if b>hi or any(a<y and x<b for x,y in free) or not normal_open(p,req["date"],hh(a),hh(b)):continue
                     if pc=="戶外休閒" and not weather_covers(weather,req["date"],hh(a),hh(b)):continue
                     row={"place_id":p["id"],"start":hh(a),"end":hh(b),"estimated_cost_per_person":price,"source_ids":p["source_ids"]}
-                    q=(15 if p.get("district")==req["district"] else 0)+(12 if cat=="餐飲" and price is not None else 0)+(70 if p["id"] in prior else 0)+(3 if p["id"] in old and cat=="餐飲" else 0)+leisure_priority(p,fresh_avoid_ids)-abs(a-anchor)/30+min(length,120)/12
+                    q=(15 if p.get("district")==req["district"] else 0)+(12 if cat=="餐飲" and price is not None else 0)+(70 if p["id"] in prior else 0)+(3 if p["id"] in old and cat=="餐飲" else 0)+leisure_priority(p,fresh_avoid_ids)+(80 if pc=="戶外休閒" and outdoor_requested(req) else 0)-abs(a-anchor)/30+min(length,120)/12
                     options.append((row,a,b,q,price or 0))
         slot_options.append(options)
     # A suffix feasibility bound reserves time, meal budget and distinct meal venues for later meals.
@@ -216,7 +315,7 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=Non
         if not states:break
     def rank(v):
         miss,gaps=coverage(req,v["itinerary"],evidence)
-        return (-sum(x in {t[0] for t in targets if t[1]=="餐飲"} for x in miss),-len(miss),-len(gaps),-sum(_minutes(b)-_minutes(a) for a,b in gaps),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),sum(leisure_priority(evidence[r["place_id"]],fresh_avoid_ids) for r in v["itinerary"]),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),len({brand_key(evidence[r["place_id"]]) for r in v["itinerary"] if evidence[r["place_id"]].get("category")=="餐飲"}),len(v["itinerary"]))
+        return (-sum(x in {t[0] for t in targets if t[1]=="餐飲"} for x in miss),-len(miss),-len(gaps),-sum(_minutes(b)-_minutes(a) for a,b in gaps),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),sum(evidence[r["place_id"]].get("category")=="戶外休閒" for r in v["itinerary"]) if outdoor_requested(req) else 0,sum(leisure_priority(evidence[r["place_id"]],fresh_avoid_ids) for r in v["itinerary"]),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),len({brand_key(evidence[r["place_id"]]) for r in v["itinerary"] if evidence[r["place_id"]].get("category")=="餐飲"}),len(v["itinerary"]))
     best=verified
     for rows,_,_,_ in states[:160]:
         park=verified.get("parking")
