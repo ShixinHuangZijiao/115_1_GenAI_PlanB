@@ -373,6 +373,56 @@ def repair_live_plan(verified, req, evidence, weather, previous, fresh_avoid_ids
     return verified,None
 
 
+def target_search_candidates(req,evidence,previous,target_id,target_avoid_brand=None):
+    from meal_style import fits as cuisine_fits,meal_label
+    target=next((x for x in (previous or {}).get("itinerary",[]) if x["place_id"]==target_id),None)
+    if not target:return []
+    keep={x["place_id"] for x in previous["itinerary"] if x["place_id"]!=target_id}
+    from live_data import NEARBY_DISTRICTS
+    allowed={req["district"]}|(set(NEARBY_DISTRICTS.get(req["district"],())) if req.get("allow_nearby") else set())
+    a,b=target["start"],target["end"]
+    return [p for p in evidence.values() if p.get("category")=="餐飲" and p["id"]!=target_id and p["id"] not in req["exclude_ids"] and p["id"] not in keep and p.get("district") in allowed and (target_avoid_brand is None or day_plan.brand_key(p)!=target_avoid_brand) and p.get("price_max") is not None and cuisine_fits(p,req,meal_label(a,b)) and normal_open(p,req["date"],a,b)]
+
+
+def target_remaining_budget(req,evidence,previous,target_id,prior_meal_ids=()):
+    """Reserve all unchanged meal costs; fresh tool costs supersede previous estimates."""
+    total=0
+    for x in (previous or {}).get("itinerary",[]):
+        pid=x["place_id"]
+        if pid==target_id:continue
+        p=evidence.get(pid,{})
+        if p.get("category")=="餐飲" or pid in prior_meal_ids:
+            cost=p.get("price_max",x.get("estimated_cost_per_person"))
+            if cost is None:return None
+            total+=cost
+    return req["budget_per_person"]-total
+
+
+def fixed_time_repair(req,evidence,weather,previous,verified):
+    """For a fixed-data time adjustment, clip prior still-valid stops, never invent or fetch."""
+    if req.get("event")!="時間調整" or not previous:return verified,None
+    lo,hi=_minutes(req["start_time"]),_minutes(req["end_time"])
+    chosen=[]
+    for x in previous.get("itinerary",[]):
+        p=evidence.get(x["place_id"])
+        if not p or x["place_id"] in req["exclude_ids"]:continue
+        a=max(lo,_minutes(x["start"]),_minutes(chosen[-1]["end"])+15 if chosen else lo)
+        b=min(hi,_minutes(x["end"]))
+        minimum=45 if p.get("category")=="餐飲" else 30
+        if b-a<minimum:continue
+        chosen.append({**x,"start":day_plan.hh(a),"end":day_plan.hh(b)})
+    proposal={"status":"planned","itinerary":chosen,"parking":verified.get("parking"),"changes":[],"unknowns":[],"source_ids":[],"stop_reason":"same-source fixed time adjustment"}
+    repaired=verify(proposal,req,evidence,weather,previous)
+    def rank(v):
+        rows=v["itinerary"];old={x["place_id"]:(x["start"],x["end"]) for x in previous["itinerary"]}
+        cats=sum(any((evidence[x["place_id"]].get("category")=="餐飲")==meal for x in rows) for meal in (True,False))
+        return (cats,len(rows),sum(x["place_id"] in old for x in rows),sum(old.get(x["place_id"])==(x["start"],x["end"]) for x in rows))
+    if rank(repaired)>rank(verified):
+        repaired["unknowns"].append("原時段無法完整保留時，只縮短有足夠停留時間且本次工具已核對的原地點。")
+        return repaired,{"name":"verified_time_adjustment","status":"ok","arguments":{"event":"時間調整"},"results":{"status":"ok","itinerary":repaired["itinerary"]}}
+    return verified,None
+
+
 def targeted_meal_repair(req,evidence,weather,previous,target_id,verified,target_avoid_brand=None):
     """Replace exactly one prior meal in its original interval, preserving all other freshly verified stops."""
     from meal_style import fits as cuisine_fits,meal_label
@@ -381,7 +431,7 @@ def targeted_meal_repair(req,evidence,weather,previous,target_id,verified,target
     kept=[x for x in previous["itinerary"] if x["place_id"]!=target_id]
     if any(x["place_id"] not in evidence for x in kept):return None
     s,e=old["start"],old["end"]
-    candidates=[p for p in evidence.values() if p.get("category")=="餐飲" and p["id"]!=target_id and (target_avoid_brand is None or day_plan.brand_key(p)!=target_avoid_brand) and p["id"] not in req["exclude_ids"] and p["id"] not in {x["place_id"] for x in kept} and p.get("price_max") is not None and cuisine_fits(p,req,meal_label(s,e)) and normal_open(p,req["date"],s,e)]
+    candidates=target_search_candidates(req,evidence,previous,target_id,target_avoid_brand)
     for p in sorted(candidates,key=lambda p:(p.get("district")!=req["district"],day_plan.brand_key(p) in {day_plan.brand_key(evidence[x["place_id"]]) for x in kept if evidence[x["place_id"]].get("category")=="餐飲"},p["price_max"])):
         rows=kept+[{"place_id":p["id"],"start":s,"end":e,"estimated_cost_per_person":p["price_max"],"source_ids":p["source_ids"]}]
         parking=previous.get("parking")
@@ -391,7 +441,7 @@ def targeted_meal_repair(req,evidence,weather,previous,target_id,verified,target
     return None
 
 
-def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5,web_model=None,previous_names=(),progress=None,google_places_key=None,fresh_avoid_ids=(),refresh_google_ids=(),target_meal_id=None,target_avoid_brand=None,prior_independent=()):
+def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5,web_model=None,previous_names=(),progress=None,google_places_key=None,fresh_avoid_ids=(),refresh_google_ids=(),target_meal_id=None,target_avoid_brand=None,prior_independent=(),prior_meal_ids=()):
     trace=[]; calls=Counter(); seen=set(); evidence={}; weather=None; rounds=0
     tokens={"input":0,"output":0}; agent_rounds=0; web_rounds=0; retrieved=set()
     candidate_plan=None; forced=None; web_actions=0; live=None; live_notes=[]; req=None
@@ -423,15 +473,30 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                     repair={"name":repair["name"],"status":repair["status"],"arguments":{"google_content":"不匯出"},"results":{"status":"ok","itinerary_count":len(plan["itinerary"]),"note":"程式本機排程；Google Maps 內容未傳給模型或匯出"}}
                 trace.append(repair)
                 if any(w in prior_reason for w in ("API","模型","工具","JSON")):plan["unknowns"].append("原規劃未完成，已依可核對候選重建："+prior_reason)
+        if dataset in ("demo","real") and req and previous and req.get("event")=="時間調整":
+            plan,repair=fixed_time_repair(req,evidence,weather,previous,plan)
+            if repair:trace.append(repair)
         if target_meal_id and req and previous:
             targeted=targeted_meal_repair(req,evidence,weather,previous,target_meal_id,plan,target_avoid_brand)
             if targeted is not None:plan=targeted;plan["targeted_replan_ok"]=True
             else:
                 plan["targeted_replan_ok"]=False
-                from leisure import fits as leisure_fits
-                from meal_style import fits as cuisine_fits
-                plan["targeted_unverified_prior"]=[x["place_id"] for x in previous.get("itinerary",[]) if x["place_id"]!=target_meal_id and (x["place_id"] not in evidence or not normal_open(evidence[x["place_id"]],req["date"],x["start"],x["end"]) or not leisure_fits(evidence[x["place_id"]],req) or not cuisine_fits(evidence[x["place_id"]],req))]
-                plan["unknowns"].append("未能在原時段核對替代餐廳及所有保留地點；保留原計畫，不自動改掉其他行程。")
+                kept=[x for x in previous.get("itinerary",[]) if x["place_id"]!=target_meal_id]
+                kept_check=verify({"status":"planned","itinerary":kept,"parking":previous.get("parking"),"changes":[],"unknowns":[],"source_ids":[],"stop_reason":"recheck prior"},req,evidence,weather,previous)
+                valid={(x["place_id"],x["start"],x["end"]) for x in kept_check["itinerary"]}
+                plan["targeted_unverified_prior"]=[x["place_id"] for x in kept if (x["place_id"],x["start"],x["end"]) not in valid]
+                remaining=target_remaining_budget(req,evidence,previous,target_meal_id,prior_meal_ids)
+                plan["targeted_remaining_budget"]=remaining
+                matching=target_search_candidates(req,evidence,previous,target_meal_id,target_avoid_brand)
+                too_expensive=[p["price_max"] for p in matching if remaining is not None and p["price_max"]>remaining]
+                plan["targeted_matching_count"]=len(matching)
+                if plan["targeted_unverified_prior"] or previous.get("parking") and not kept_check.get("parking"):plan["targeted_failure_reason"]="原地點或原停車時段未能重新核對"
+                elif not matching:plan["targeted_failure_reason"]="未查得同時段且有指定菜系、營業及完整主餐價格證據的替代餐廳"
+                elif remaining is not None and all(p["price_max"]>remaining for p in matching):
+                    plan["targeted_failure_reason"]="同時段同菜系候選超過保留其他餐點後的剩餘餐費"
+                    plan["targeted_budget_suggestion"]=req["budget_per_person"]-remaining+min(too_expensive)
+                else:plan["targeted_failure_reason"]="替代餐廳未能符合完整行程的交通緩衝、費用或其他限制"
+                plan["unknowns"].append(plan["targeted_failure_reason"]+"；保留原計畫，不自動改掉其他行程。")
         if dataset=="live" and live_notes:
             plan["unknowns"]=list(dict.fromkeys(plan.get("unknowns",[])+live_notes))
         # Separate missing plan components from ordinary travel uncertainties.
@@ -520,6 +585,10 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         def enough(category):
             candidates=eligible_rows(category)
             if category=="停車":return bool(candidates)
+            if category=="餐飲" and target_meal_id and previous:
+                pool={p["id"]:p for p in [*live["places"],*google_pool.values()]}
+                remaining=target_remaining_budget(req,pool,previous,target_meal_id,prior_meal_ids)
+                return remaining is not None and any(p["price_max"]<=remaining for p in target_search_candidates(req,pool,previous,target_meal_id,target_avoid_brand))
             if day_plan.slots(req):
                 return day_plan.candidate_count(req,category,candidates,distinct=bool(google_places_key))
             return len(candidates)>=2 if google_places_key and category=="休閒" else bool(candidates)
@@ -560,6 +629,12 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 if len(meals)>1:search_reqs=[req|{"query_meal_label":x} for x in meals]
             if meal_label is not None:search_reqs=[req|{"query_meal_label":meal_label}]
             if slot_window is not None:search_reqs=[r|{"query_slot_window":slot_window} for r in search_reqs]
+            if category=="餐飲" and target_meal_id and previous:
+                pool={p["id"]:p for p in [*live["places"],*google_pool.values()]}
+                remainder=target_remaining_budget(req,pool,previous,target_meal_id,prior_meal_ids)
+                old_target=next(x for x in previous["itinerary"] if x["place_id"]==target_meal_id)
+                from meal_style import meal_label as label_of
+                search_reqs=[r|{"query_target_budget":max(0,remainder) if remainder is not None else None,"query_meal_label":label_of(old_target["start"],old_target["end"]),"query_slot_window":[old_target["start"],old_target["end"]]} for r in search_reqs[:1]]
             found_rows=[]; found={"status":"insufficient","http_status":None,"calls":0}
             for search_req in search_reqs:
                 refresh_reserve=sum(("餐飲" if c=="餐飲" else "休閒") not in retrieved for _,c in refresh_google_ids[:4]) if target_meal_id else 0
@@ -587,6 +662,13 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             lookup={**model_req,"search_districts":scope}
             if focus:lookup["retry_focus"]=focus
             if preserve_only:lookup["preserve_only"]=preserve_only
+            elif category=="餐飲" and target_meal_id and previous:
+                old_target=next(x for x in previous["itinerary"] if x["place_id"]==target_meal_id)
+                pool={p["id"]:p for p in [*live["places"],*google_pool.values()]}
+                remainder=target_remaining_budget(req,pool,previous,target_meal_id,prior_meal_ids)
+                from meal_style import meal_label,wanted
+                label=meal_label(old_target["start"],old_target["end"])
+                lookup.update(start_time=old_target["start"],end_time=old_target["end"],budget_per_person=max(0,remainder) if remainder is not None else req["budget_per_person"],meal_preferences={label:wanted(req,label)},plan_type="餐飲",notes="只找指定一餐；必須核對指定日期及時段的營業、菜系及完整主餐價格，假日特別營業或加價仍待查證。")
             if entertainment_kind:lookup["entertainment_search_kind"]=entertainment_kind
             args={"district":req["district"],"date":req["date"],"category":category,"search_districts":list(scope),"stage":stage}
             try:
@@ -700,6 +782,10 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             scanned={t.get("arguments",{}).get("category") for t in trace if t["name"]=="search_places" and t["status"]!="invalid"}
             if req["plan_type"] in ("餐飲","餐飲與休閒") and "餐飲" not in scanned and calls["search_places"]<2:needed.append("search_places")
             if req["plan_type"] in ("休閒","餐飲與休閒") and not scanned.intersection({"室內休閒","戶外休閒"}) and calls["search_places"]<2:needed.append("search_places")
+        elif req["plan_type"]=="餐飲與休閒":
+            scanned={t.get("arguments",{}).get("category") for t in trace if t["name"]=="search_places" and t["status"]!="invalid"}
+            if "餐飲" not in scanned and calls["search_places"]<2:needed.append("search_places")
+            if not scanned.intersection({"室內休閒","戶外休閒"}) and calls["search_places"]<2:needed.append("search_places")
         elif calls["search_places"]==0:needed.append("search_places")
         if req["transport"]=="汽車" and calls["search_parking"]==0:needed.append("search_parking")
         return needed
@@ -740,7 +826,9 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 if required and not final_only and remaining>=len(required)+2:
                     forced=required[0]
                     messages.extend(output)
-                    messages.append({"role":"user","content":"尚有必要查詢未完成："+forced+"。請依原始使用者條件呼叫工具，再輸出完整方案。"})
+                    scanned={t.get("arguments",{}).get("category") for t in trace if t["name"]=="search_places" and t["status"]!="invalid"}
+                    detail=("尚缺餐飲類別" if req["plan_type"] in ("餐飲","餐飲與休閒") and "餐飲" not in scanned else "尚缺休閒類別" if req["plan_type"] in ("休閒","餐飲與休閒") and not scanned.intersection({"室內休閒","戶外休閒"}) else "") if forced=="search_places" else ""
+                    messages.append({"role":"user","content":"尚有必要查詢未完成："+forced+" "+detail+"。請依原始使用者條件呼叫工具，再輸出完整方案。"})
                     continue
                 verified=verify(plan,req,evidence,weather,previous)
                 if required:

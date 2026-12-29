@@ -1,0 +1,66 @@
+"""Regression for exact remaining budget and fixed-time incident preservation."""
+import os,sys,unittest
+from datetime import time
+from types import SimpleNamespace
+from unittest.mock import patch
+from test_agent import Fake,places,final,item,weather
+from test_live import request,search_response
+from test_google_places import raw_place,fake_http,FAKE_KEY
+from google_places import normalize
+from agent import run_agent,empty
+from test_ui_audit import ENV,init,widget
+
+class RouteFake(Fake):
+    def __init__(self):super().__init__([places(district="中正區"),places("室內休閒",district="中正區"),final([])])
+    def create(self,**kwargs):
+        if any(t.get("type")=="web_search" for t in kwargs.get("tools",[])):
+            self.requests.append(kwargs);return search_response([])
+        return super().create(**kwargs)
+
+class ExactTargetTests(unittest.TestCase):
+    def setUp(self):
+        p=patch("official_live.discover_official",return_value={"status":"not_applicable","places":[],"sources":{},"retrieved_at":"stamp"});p.start();self.addCleanup(p.stop)
+    def fixture(self,cost=250):
+        q=request(district="中正區",start_time="11:00",end_time="21:00",plan_type="餐飲與休閒",budget_per_person=600,adaptive_search=True,allow_nearby=False,leisure_types=["商圈百貨與書店"],leisure_spending="免費限定",meal_preferences={"午餐":["日式料理"]})
+        def raw(i,name,typ,hi):return raw_place(i,name,typ=typ,lo=hi,hi=hi,address=f"臺北市中正區虛構路{i}號")
+        originals=[raw(1,"合成原午餐","restaurant",200),raw(2,"合成原晚餐","restaurant",400),raw(3,"合成公共商場","shopping_mall",0),raw(4,"合成公共書店","book_store",0)]
+        replacement=raw(5,"合成日式新餐","japanese_restaurant",cost)
+        a,b,c,d=[normalize(x,q,["中正區"],"餐飲" if i<2 else "休閒") for i,x in enumerate(originals)]
+        rows=[item(a["id"],200,"12:30","14:00"),item(c["id"],0,"14:15","15:15"),item(d["id"],0,"15:45","16:45"),item(b["id"],400,"18:30","20:00")]
+        for r in rows:r["source_ids"]=[r["place_id"]]
+        old=empty("verified","partial")|{"itinerary":rows,"google_used":True}
+        req2=q|{"event":"其他變動","exclude_ids":[a["id"]]}
+        refresh=[(r["id"],cat) for r,cat in zip(originals[1:],["餐飲","室內休閒","室內休閒"])]
+        return req2,old,a,b,replacement,refresh,{x["id"]:x for x in originals}
+    def run_case(self,cost,fail_refresh=False):
+        q,old,a,b,new,refresh,raw_by_id=self.fixture(cost)
+        f=RouteFake()
+        def details(url,**kw):
+            raw=raw_by_id[url.rsplit("/",1)[1]]
+            if fail_refresh and raw["id"]==refresh[-1][0]:return SimpleNamespace(status_code=404,json=lambda:{})
+            return SimpleNamespace(status_code=200,json=lambda:raw)
+        with patch("google_places.httpx.post",return_value=fake_http([new])) as search,patch("google_places.httpx.get",side_effect=details):
+            r=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY,previous=old,refresh_google_ids=refresh,target_meal_id=a["id"],prior_meal_ids=[a["id"],b["id"]])
+        self.assertLessEqual(r["google_calls"],6);self.assertLessEqual(r["model_calls"],14)
+        self.assertTrue(any("每人" in x.kwargs["json"]["textQuery"] and "200" in x.kwargs["json"]["textQuery"] for x in search.call_args_list))
+        self.assertNotIn(new["displayName"]["text"],str(f.requests))
+        return r,old
+    def test_remaining_200_never_auto_relax(self):
+        r,old=self.run_case(250);p=r["result"]
+        self.assertFalse(p["targeted_replan_ok"]);self.assertEqual(p["targeted_remaining_budget"],200);self.assertIn("超過",p["targeted_failure_reason"]);self.assertEqual(p["targeted_budget_suggestion"],650)
+        self.assertFalse(p["targeted_unverified_prior"])
+    def test_verified_180_replaces_only_lunch(self):
+        r,old=self.run_case(180);p=r["result"]
+        self.assertTrue(p["targeted_replan_ok"],p);self.assertEqual(p["itinerary"][1:],old["itinerary"][1:]);self.assertEqual(p["itinerary"][0]["estimated_cost_per_person"],180)
+    def test_prior_refresh_failure_distinguished(self):
+        r,old=self.run_case(180,True);p=r["result"]
+        self.assertFalse(p["targeted_replan_ok"]);self.assertIn("原地點",p["targeted_failure_reason"]);self.assertIn(old["itinerary"][2]["place_id"],p["targeted_unverified_prior"])
+
+class FixedTimeTests(unittest.TestCase):
+    def test_visible_dry_rain_and_time_shortening(self):
+        f=Fake([weather(),places(),places("戶外休閒",indoor=False),final([item(),item("L1",0,"19:15","20:30")]),weather(),places(),places("室內休閒"),final([item(),item("L2",0,"19:15","20:30")]),places(),final([item()]),places("室內休閒"),final([item()])])
+        with patch.dict(os.environ,ENV),patch.dict(sys.modules,{"openai":SimpleNamespace(OpenAI=lambda **kw:f)}):
+            a=init();a.radio[0].set_value("demo").run();widget(a.selectbox,"行程內容").set_value("餐飲與休閒");widget(a.button,"開始規劃").click().run()
+            widget(a.radio,"發生什麼變動？").set_value("下雨").run();widget(a.button,"更新我的行程").click().run();prior=a.session_state["active_answer"]["result"]["itinerary"]
+            widget(a.radio,"發生什麼變動？").set_value("時間調整").run();widget(a.time_input,"新結束時間").set_value(time(20));widget(a.button,"更新我的行程").click().run()
+        self.assertFalse(a.exception);r=a.session_state["active_answer"]["result"];self.assertEqual(r["itinerary"][0],prior[0]);self.assertEqual([(x["place_id"],x["start"],x["end"]) for x in r["itinerary"]],[('A','18:00','19:00'),('L2','19:15','20:00')]);self.assertTrue(any("縮短" in x for x in r["unknowns"]))
