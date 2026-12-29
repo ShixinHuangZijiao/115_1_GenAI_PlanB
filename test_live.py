@@ -130,6 +130,56 @@ class TestLive(unittest.TestCase):
         a=run_agent(f,"mock",request(exclude_ids=[rid]),dataset="live",round_budget=8)
         self.assertEqual(a["result"]["status"],"insufficient")
         self.assertFalse(a["result"]["itinerary"])
+    def test_actual_zhou_variant_and_other_unicode_hours(self):
+        from official_live import y_hours
+        self.assertEqual(y_hours("周一10:00-22:00周二10:00-隔日04:00周三到周六05:00-隔日04:00周日05:00-22:00",1),[("10:00","24:00")])
+        self.assertEqual(y_hours("星期六到星期二05:00-22:00，星期三05:00-22:00，星期四09:00-22:00，星期五09:00隔日04:00",1),[("05:00","22:00")])
+    def test_official_q_and_six_current_format(self):
+        from official_live import q_rows,six_rows,Q_STORES
+        req0=request(district="文山區")
+        store="門市資訊 錢都日式涮涮鍋-木柵木新店 (Muzha Muxin Branch) 電話：02-2936-0119 地址：台北市文山區木新路三段60號 營業時間：週一至週四11:00～01:00 最後收客：00:00 ，週五至週日11:00～02:00 最後收客：01:00 回列表頁 TOP"
+        menu="全門市 錢都x雅方薑母鴨379元 隨鍋附現切肉盤"
+        self.assertEqual(q_rows(store,menu,req0,"stamp",Q_STORES["文山區"])[0]["price_max"],379)
+        six="鰹香・醬油拉麵 鰹節高湯與熟成醬油調成獨門甘露，醇厚不鹹口。 155 鮮魚・寶寶拉麵 地址 116 台北市文山區興隆路四段 68-3 號 電話 02-2937-5306 營業時間 週一 – 週五 11:00–14:30・17:00–20:30 週六 – 週日 11:00–15:00・16:30–20:30"
+        self.assertEqual(six_rows(six,req0,"stamp")[0]["price_max"],155)
+        self.assertFalse(six_rows(six,req0|{"budget_per_person":100},"stamp"))
+        self.assertFalse(six_rows(six,req0|{"notes":"只吃素食"},"stamp"))
+    def test_daytime_source_not_eligible_for_evening(self):
+        from live_data import candidate_fits,search_live_places
+        req0=request()
+        o,_=parse_results({"places":[venue(windows=[{"start":"10:00","end":"15:00","last_entry":"14:30"}])]},SOURCES,req0,"stamp")
+        self.assertFalse(candidate_fits(o[0],req0))
+        self.assertFalse(search_live_places({"places":o,"request":req0},{"category":"餐飲","exclude_ids":[],"indoor_only":True,"budget_per_person":400})["results"])
+    def test_replan_priority_retains_revalidated_previous(self):
+        from agent import repair_live_plan,verify
+        req0=request(plan_type="餐飲與休閒",event="時間調整",start_time="18:30")
+        oldmeal=venue(name="原餐廳")
+        newmeal=venue(name="其他餐廳",address="台北市文山區測試路12號")
+        leisure=venue(name="室內景點",address="台北市文山區測試路9號",category="室內休閒",price=0)
+        rows,_=parse_results({"places":[oldmeal,newmeal,leisure]},SOURCES,req0,"stamp")
+        evidence={x["id"]:x for x in rows}
+        a,b,c=rows
+        prior={"itinerary":[item(a["id"],260,"18:00","19:00"),item(c["id"],0,"19:15","20:00")]}
+        raw=json.loads(final([item(b["id"],260,"18:30","19:30"),item(c["id"],0,"19:45","20:30")]).output_text)
+        v=verify(raw,req0,evidence,None,prior)
+        repaired,_=repair_live_plan(v,req0,evidence,None,prior)
+        self.assertEqual(repaired["result"]["status"] if "result" in repaired else repaired["status"],"planned")
+        self.assertEqual(repaired["itinerary"][0]["place_id"],a["id"])
+        self.assertGreaterEqual(repaired["itinerary"][0]["start"],"18:30")
+    def test_rain_state_persists_after_time_change(self):
+        from agent import canonical_args
+        q=request(event="時間調整",rain_active=True)
+        with self.assertRaises(ValueError):
+            canonical_args("search_places",{"district":"文山區","category":"戶外休閒","budget_per_person":400,"indoor_only":False,"exclude_ids":[]},q)
+    def test_parking_only_is_partial(self):
+        from agent import verify
+        q=request(transport="汽車")
+        _,rows=parse_results({"parking":[parking()]},SOURCES,q,"stamp")
+        p=rows[0]
+        raw=json.loads(final([],dict(parking_id=p["id"],estimated_total_fee=60,source_ids=p["source_ids"])).output_text)
+        v=verify(raw,q,{p["id"]:p},None,None)
+        self.assertEqual(v["status"],"partial")
+        self.assertEqual(v["parking"]["estimated_total_fee"],60)
     def test_web_candidate_rejection_exposed(self):
         f=Fake([search_response([venue(source_url="https://example.org/missing")])])
         a=run_agent(f,"mock",request(),dataset="live",round_budget=8)

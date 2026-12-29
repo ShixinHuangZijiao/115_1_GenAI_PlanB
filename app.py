@@ -10,29 +10,12 @@ import streamlit as st
 from tools import DISTRICTS, TAIPEI
 from agent import run_agent, MAX_API_CALLS
 from urllib.parse import urlencode
+import planb_ui as ui
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 st.set_page_config(page_title="Plan B",page_icon="🗺️",layout="wide")
-st.markdown("""<style>
-:root{--pb-ink:#183237;--pb-green:#087f73;--pb-muted:#536667;--pb-line:#dbe6e0}
-[data-testid="stAppViewContainer"] .main .block-container,[data-testid="stMainBlockContainer"]{max-width:1030px;padding-top:2rem;padding-bottom:3rem}
-.pb-brand{font-size:.82rem;font-weight:800;letter-spacing:.18em;color:#087f73;margin-top:.8rem}
-.pb-hero{border-radius:22px;padding:1.6rem 1.75rem;background:linear-gradient(115deg,#0a5e59,#143d42);color:#fff;position:relative;overflow:hidden;margin-bottom:1rem}
-.pb-hero .pb-kicker{letter-spacing:.14em;color:#bfe9dc;font-size:.78rem;font-weight:700}
-.pb-hero h1{font-size:clamp(1.85rem,5vw,3.05rem);color:#fff;line-height:1.15;padding:.3rem 0 .45rem;margin:0;font-weight:800}
-.pb-hero p{font-size:1rem;color:#e7f7f1;margin:.25rem 0 0;max-width:34rem}
-[data-testid="stButton"] button,[data-testid="stFormSubmitButton"] button,[data-testid="stLinkButton"] a{min-height:46px;border-radius:11px;font-weight:700}
-[data-testid="stForm"]{border-radius:18px;padding:1.1rem;border:1px solid var(--pb-line)}
-[data-testid="stVerticalBlockBorderWrapper"]{border-radius:17px}
-[data-testid="stMetric"]{padding:.75rem 1rem;background:#eaf5ef;border-radius:15px;min-height:95px}
-[data-testid="stMetricLabel"]{color:#40595b}
-[data-testid="stMetricValue"]{color:#183237;font-size:clamp(1.25rem,4vw,1.85rem)}
-[data-testid="stExpander"] details{border-radius:13px}
-[data-testid="stRadio"] label{min-height:34px}
-[data-testid="stMarkdownContainer"] p{line-height:1.58}
-@media(max-width:640px){[data-testid="stMainBlockContainer"],[data-testid="stAppViewContainer"] .main .block-container{padding:1rem .85rem 3rem}.pb-hero{padding:1.25rem 1.1rem;border-radius:17px}.pb-hero p{font-size:.96rem}[data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.55rem}[data-testid="stHorizontalBlock"]>[data-testid="stColumn"]{min-width:100%!important;flex:1 1 100%!important}[data-testid="stMetric"]{min-height:68px;padding:.65rem .75rem}}
-</style><div class="pb-brand">PLAN B &nbsp; / &nbsp; 智慧出行</div><div class="pb-hero"><div class="pb-kicker">你的隨身行程助理 · TAIPEI / NEW TAIPEI</div><h1>今晚怎麼玩？</h1><p>找餐廳、景點與停車，遇到客滿或下雨，立刻找到下一個方案。</p></div>""",unsafe_allow_html=True)
-st.caption("真實網路來源 · 可調整行程 · 預算透明")
+ui.load_style()
+st.markdown(ui.hero("active_answer" in st.session_state),unsafe_allow_html=True)
 
 def setting(name):
     value=os.getenv(name,"")
@@ -57,7 +40,7 @@ key,model,token=setting("OPENAI_API_KEY"),setting("OPENAI_MODEL"),setting("SMOKE
 provided=st.sidebar.text_input("管理者測試碼",type="password")
 authorized=bool(key and model and token and provided and hmac.compare_digest(provided.encode(),token.encode()))
 if not key or not model or not token:st.warning("尚未設定 API 測試環境，請管理者設定 Secrets。")
-elif not authorized:st.info("輸入原先設定的測試碼即可啟用真實模型；未輸入不會消耗 API。")
+elif not authorized:st.info("開啟側欄，輸入原先設定的測試碼即可開始規劃；未輸入不會消耗 API。")
 st.sidebar.caption("本階段保留開發測試保護；資料工具本身不耗用模型額度。")
 st.session_state.setdefault("model_calls",0)
 st.session_state.setdefault("replans",0)
@@ -68,32 +51,37 @@ replans_display.write(f"行程變更：{st.session_state.replans}/5")
 st.sidebar.caption("另有本服務程序最多200次模型呼叫的測試上限；重啟會重置，非實際費用硬上限。")
 
 mode_labels={"live":"即時網路搜尋","real":"已查核公開資料快照","demo":"固定驗收資料（虛構）"}
-with st.expander("資料來源模式",expanded=False):
+with st.expander("資料來源模式｜預設即時網路",expanded=False):
     dataset=st.radio("資料模式",["live","real","demo"],format_func=lambda x:mode_labels[x],horizontal=True)
+    st.caption("即時搜尋使用當下網路來源；公開資料快照只供備用，固定驗收模式為虛構資料。")
 now=date(2026,12,29) if dataset=="demo" else datetime.now(TAIPEI).date()
-st.caption("即時模式每次規劃或變更都查網路來源，未證實的價格、時段不排入。中正、文山、新店先行；查詢當下的網路資料不等於店家即時空位。")
+st.caption("目前涵蓋中正、文山、新店區；即時查詢不代表店家空位或預約確認。資料依據於各行程卡片內查看。")
 if dataset=="real":st.warning("備用快照模式：資料非即時，營業資訊可能過期。")
 if dataset=="demo":st.info("固定驗收模式：商家為虛構，僅供測試。")
-with st.expander("設定我的出發計畫" if "active_answer" not in st.session_state else "調整出發條件／建立新行程",expanded="active_answer" not in st.session_state):
-    with st.form("initial"):
-        a,b,c=st.columns(3)
-        district=a.selectbox("行政區",["文山區"] if dataset=="demo" else DISTRICTS)
-        day=b.date_input("日期",value=now,min_value=now,max_value=now+timedelta(days=2),key="date_"+dataset)
-        people=c.number_input("人數",min_value=1,max_value=6,value=2,step=1)
-        a,b,c=st.columns(3)
-        current=datetime.now(TAIPEI)
-        future=(current+timedelta(minutes=15-current.minute%15)).replace(second=0,microsecond=0)
-        first=time(18,0) if dataset!="live" or day>current.date() or current.hour<18 else min(future.time(),time(23,30))
-        start=a.time_input("開始",first,step=900)
-        last=time(21,0) if first<time(21,0) else time(23,45)
-        end=b.time_input("結束",last,step=900)
-        budget=c.number_input("每人餐費上限 NT$",100,1500,400,step=50)
-        a,b=st.columns(2)
-        transport=a.selectbox("交通",["步行","大眾運輸","汽車"])
-        parking_budget=b.number_input("停車總費用上限 NT$",0,500,80,step=10)
-        plan_type=st.selectbox("行程內容",["餐飲","休閒","餐飲與休閒"])
-        notes=st.text_area("額外需求（選填）",max_chars=200,placeholder="例如想先吃飯，再找室內景點")
-        submit=st.form_submit_button("開始規劃",disabled=not authorized or st.session_state.model_calls>=30,type="primary",use_container_width=True)
+st.markdown('<div id="plan-editor"></div>',unsafe_allow_html=True)
+if "active_answer" not in st.session_state:
+    st.markdown(ui.section_label("01","出發前，先告訴我","設定想去的區域、時間與預算，Plan B 來查實際資訊。"),unsafe_allow_html=True)
+with st.container(key="plan_form_shell"):
+    with st.expander("設定我的出發計畫" if "active_answer" not in st.session_state else "調整出發條件／建立新行程",expanded="active_answer" not in st.session_state):
+        with st.form("initial",border=False):
+            a,b,c=st.columns(3)
+            district=a.selectbox("行政區",["文山區"] if dataset=="demo" else DISTRICTS)
+            day=b.date_input("日期",value=now,min_value=now,max_value=now+timedelta(days=2),key="date_"+dataset)
+            people=c.number_input("人數",min_value=1,max_value=6,value=2,step=1)
+            a,b,c=st.columns(3)
+            current=datetime.now(TAIPEI)
+            future=(current+timedelta(minutes=15-current.minute%15)).replace(second=0,microsecond=0)
+            first=time(18,0) if dataset!="live" or day>current.date() or current.hour<18 else min(future.time(),time(23,30))
+            start=a.time_input("開始",first,step=900)
+            last=time(21,0) if first<time(21,0) else time(23,45)
+            end=b.time_input("結束",last,step=900)
+            budget=c.number_input("每人餐費上限 NT$",100,1500,400,step=50)
+            a,b=st.columns(2)
+            transport=a.selectbox("交通",["步行","大眾運輸","汽車"])
+            parking_budget=b.number_input("停車總費用上限 NT$",0,500,80,step=10)
+            plan_type=st.selectbox("行程內容",["餐飲","休閒","餐飲與休閒"])
+            notes=st.text_area("額外需求（選填）",max_chars=200,placeholder="例如想先吃飯，再找室內景點")
+            submit=st.form_submit_button("開始規劃",disabled=not authorized or st.session_state.model_calls>=30,type="primary",use_container_width=True)
 
 def execute(req,data,prior=None,prior_names=()):
     if not authorized:return None
@@ -133,6 +121,7 @@ if submit:
         st.session_state.pop("previous_request",None)
         st.session_state["revision_history"]=[]
         st.session_state.replans=0
+        st.rerun()
 def answer_evidence(answer):
     return {p["id"]:p for t in answer.get("trace",[]) for p in t.get("results",{}).get("results",[])}
 
@@ -146,87 +135,115 @@ def display_plan(answer,request,compact=False):
     evidence=answer_evidence(answer)
     if not result["itinerary"]:st.warning("目前沒有可核對的行程。")
     prev_addr=None
+    prev_end=None
+    trip_version=st.session_state.replans
     for j,i in enumerate(result["itinerary"]):
         p=evidence.get(i["place_id"],{})
         name=p.get("name",i["place_id"])
         addr=p.get("address","")
+        if prev_end and not compact:
+            try:
+                start_min=time.fromisoformat(i["start"])
+                end_min=time.fromisoformat(prev_end)
+                gap=(start_min.hour*60+start_min.minute)-(end_min.hour*60+end_min.minute)
+                if gap>=0:st.markdown(ui.move_gap(gap,request["transport"]),unsafe_allow_html=True)
+            except (ValueError,TypeError):pass
         with st.container(border=True):
-            icon={"餐飲":"🍽️","室內休閒":"🎟️","戶外休閒":"🌿"}.get(p.get("category"),"📍")
-            st.caption(f"第 {j+1:02d} 站　{icon} {p.get('category','')}　｜　{i['start']} – {i['end']}")
-            st.markdown("### "+name if not compact else "**"+name+"**")
-            st.caption(addr)
-            st.write(f"每人預估 NT$ {i['estimated_cost_per_person']}" if i["estimated_cost_per_person"] is not None else "暫定地點：費用待確認（不代表免費）")
+            st.markdown(ui.stop_head(j+1,name,p.get("category",""),addr,i["start"],i["end"],i["estimated_cost_per_person"],compact),unsafe_allow_html=True)
             if not compact:
                 if addr and answer["dataset"]!="demo":
-                    st.link_button("查看前往路線 ↗" if prev_addr else "開啟地圖 ↗",map_url(addr,prev_addr,request["transport"]),use_container_width=True)
-                    if prev_addr:st.caption("已保留至少 15 分鐘移動緩衝；實際交通時間以地圖為準。")
-                with st.expander("價格、營業時間與資料來源",expanded=False):
+                    st.link_button("查看前往路線 ↗" if prev_addr else "開啟地圖 ↗",map_url(addr,prev_addr,request["transport"]),use_container_width=True,key=f"route_{trip_version}_{j}")
+                with st.expander("營業時間、價格依據與來源",expanded=False):
                     if p.get("price_basis"):st.write("價格依據："+p["price_basis"])
-                    st.caption(f"營業依據：{p.get('opening_hours') or '未知'}｜查詢：{p.get('checked_at','未知')}"+("｜直接解析官方網站" if p.get("retrieval_method")=="official_http" else ""))
+                    st.write("營業依據："+(p.get("opening_hours") or "未知"))
+                    st.caption(f"查詢：{p.get('checked_at','未知')}"+("｜直接解析官方網站" if p.get("retrieval_method")=="official_http" else ""))
                     urls=[("地點來源",p.get("source_url")),("價格來源",p.get("price_source_url")),("營業來源",p.get("hours_source_url"))]
                     shown=set()
-                    for label,url in urls:
+                    for k,(label,raw_url) in enumerate(urls):
+                        url=ui.public_link(raw_url)
                         if url and url not in shown:
-                            st.markdown(f"[{label}]({url})")
+                            st.link_button(label+" ↗",url,key=f"source_{trip_version}_{j}_{k}",use_container_width=True)
                             shown.add(url)
         prev_addr=addr or prev_addr
+        prev_end=i["end"]
     parking=result.get("parking")
     if parking:
         p=evidence.get(parking["parking_id"],{})
         with st.container(border=True):
-            st.markdown("**停車｜"+p.get("name",parking["parking_id"])+"**")
-            st.write(p.get("address",""),"預估總費用 NT$",parking["estimated_total_fee"])
-            st.caption("空位未知；"+p.get("rate_rule",{}).get("billing_basis",""))
-            if not compact and p.get("source_url"):st.markdown(f"[停車資料來源]({p['source_url']})")
-            if not compact and p.get("price_source_url") and p["price_source_url"]!=p.get("source_url"):st.markdown(f"[費率來源]({p['price_source_url']})")
+            st.markdown(f'<div class="pb-stop other"><div class="pb-stop-time"><span class="pb-stop-index">P</span><span class="pb-time-range">停車<small>到場確認</small></span></div><div class="pb-stop-info"><div class="pb-category">汽車停車</div><h3>{ui.e(p.get("name",parking["parking_id"]))}</h3><p>{ui.e(p.get("address",""))}</p></div><div class="pb-stop-price"><span>NT$ {ui.e(parking["estimated_total_fee"])}</span><small>全程預估費用</small></div></div>',unsafe_allow_html=True)
+            st.caption("即時空位未知；與各行程地點的距離及步行時間尚未查核。")
+            if p.get("rate_rule",{}).get("billing_basis"):st.caption(p["rate_rule"]["billing_basis"])
+            if not compact and p.get("address") and answer["dataset"]!="demo":st.link_button("停車地圖 ↗",map_url(p["address"]),key=f"parking_map_{trip_version}",use_container_width=True)
+            if not compact:
+                with st.expander("停車費率與資料來源"):
+                    for k,(label,url) in enumerate((("停車資料來源",p.get("source_url")),("費率來源",p.get("price_source_url")))):
+                        if ui.public_link(url) and (k==0 or url!=p.get("source_url")):st.link_button(label+" ↗",url,key=f"parking_source_{trip_version}_{k}",use_container_width=True)
 
 def plan_diff(old,new):
     a,b=answer_evidence(old),answer_evidence(new)
     oldrows={i["place_id"]:i for i in old["result"]["itinerary"]}
     newrows={i["place_id"]:i for i in new["result"]["itinerary"]}
     def name(d,k):return d.get(k,{}).get("name",k)
+    diff=[]
     for k,i in oldrows.items():
-        if k not in newrows:st.write("移除｜"+name(a,k))
-        elif (i["start"],i["end"])!=(newrows[k]["start"],newrows[k]["end"]):st.write("調整時間｜"+name(b,k)+f"　{i['start']}–{i['end']} → {newrows[k]['start']}–{newrows[k]['end']}")
-        else:st.write("保留｜"+name(b,k))
-    for k in newrows.keys()-oldrows.keys():st.write("新增｜"+name(b,k))
+        if k not in newrows:diff.append(("移除",name(a,k)))
+        elif (i["start"],i["end"])!=(newrows[k]["start"],newrows[k]["end"]):diff.append(("調整時間",name(b,k)+f"　{i['start']}–{i['end']} → {newrows[k]['start']}–{newrows[k]['end']}"))
+        else:diff.append(("保留",name(b,k)))
+    for k in newrows:
+        if k not in oldrows:diff.append(("新增",name(b,k)))
     op,np=old["result"].get("parking"),new["result"].get("parking")
     if op!=np:
-        st.write("停車變更｜"+(name(a,op["parking_id"]) if op else "無")+" → "+(name(b,np["parking_id"]) if np else "無符合方案"))
+        diff.append(("停車變更",(name(a,op["parking_id"]) if op else "無")+" → "+(name(b,np["parking_id"]) if np else "無符合方案")))
+    st.markdown(ui.diff_cards(diff),unsafe_allow_html=True)
+
 
 if "active_answer" in st.session_state:
     active=st.session_state.active_answer
     req=st.session_state.active_request
     active=st.session_state.active_answer
     result=active["result"]
-    st.subheader("目前行程")
+    st.subheader("目前行程",anchor="current-plan")
     current_req=st.session_state.active_request
     version=1+st.session_state.replans
-    st.caption(f"版本 {version}  ·  {current_req['district']}  ·  {current_req['date']}  ·  {current_req['people']} 人  ·  {current_req['transport']}")
-    st.caption(f"{current_req['start_time']}–{current_req['end_time']}　｜　{current_req['plan_type']}　｜　{mode_labels[active['dataset']]}")
+    st.markdown(ui.trip_header(current_req,version,mode_labels[active['dataset']]),unsafe_allow_html=True)
     if version>1:st.success("已更新行程："+current_req["event"])
-    labels={"planned":"已產生可核對方案","partial":"部分完成／尚有缺漏","insufficient":"目前資料不足"}
-    if result["status"]=="planned":st.success(labels[result["status"]])
-    elif result["status"]=="partial":st.warning("部分安排已找到，仍有項目待確認。可在下方查看候選與調整條件。")
-    else:st.warning("沒有足夠證據排出行程。可查看搜尋原因或調整時間、預算。")
+    st.markdown(ui.status_card(result["status"],len(result["itinerary"]),len(result["unknowns"])),unsafe_allow_html=True)
     evidence=answer_evidence(active)
-    meal=sum(i["estimated_cost_per_person"] for i in result["itinerary"] if evidence.get(i["place_id"],{}).get("category")=="餐飲")
-    leisure_wait=any(i["estimated_cost_per_person"] is None for i in result["itinerary"])
-    leisure=sum(i["estimated_cost_per_person"] or 0 for i in result["itinerary"] if evidence.get(i["place_id"],{}).get("category")!="餐飲")
-    park=(result.get("parking") or {}).get("estimated_total_fee",0)
-    cols=st.columns(3)
-    cols[0].metric("每人餐費",f"NT$ {meal}" if any(evidence.get(i["place_id"],{}).get("category")=="餐飲" for i in result["itinerary"]) else "尚未安排")
-    cols[1].metric("每人休閒費",("待確認" if leisure_wait else f"NT$ {leisure}") if result["itinerary"] else "尚未估算")
-    cols[2].metric("全團預估總費用",(f"已知 NT$ {(meal+leisure)*st.session_state.active_request['people']+park}" if leisure_wait else f"NT$ {(meal+leisure)*st.session_state.active_request['people']+park}") if result["itinerary"] else "尚未估算")
+    meal_items=[i for i in result["itinerary"] if evidence.get(i["place_id"],{}).get("category")=="餐飲"]
+    leisure_items=[i for i in result["itinerary"] if evidence.get(i["place_id"],{}).get("category")!="餐飲"]
+    meal=sum(i["estimated_cost_per_person"] or 0 for i in meal_items)
+    meal_wait=any(i["estimated_cost_per_person"] is None for i in meal_items)
+    leisure_wait=any(i["estimated_cost_per_person"] is None for i in leisure_items)
+    leisure=sum(i["estimated_cost_per_person"] or 0 for i in leisure_items)
+    parking_fee=(result.get("parking") or {}).get("estimated_total_fee")
+    park=parking_fee or 0
+    meal_count=len(meal_items)
+    leisure_count=len(leisure_items)
+    any_cost_known=any(i["estimated_cost_per_person"] is not None for i in result["itinerary"]) or parking_fee is not None
+    expected_meal=current_req["plan_type"] in ("餐飲","餐飲與休閒")
+    expected_leisure=current_req["plan_type"] in ("休閒","餐飲與休閒")
+    cost_incomplete=meal_wait or leisure_wait or (expected_meal and meal_count==0) or (expected_leisure and leisure_count==0) or (current_req["transport"]=="汽車" and parking_fee is None)
+    with st.container(key="trip_metrics"):
+        cols=st.columns(3)
+        cols[0].metric("每人餐費",("待確認" if meal_wait else f"NT$ {meal}") if meal_count else ("尚未安排" if expected_meal else "不適用"))
+        cols[1].metric("每人休閒費",("待確認" if leisure_wait else f"NT$ {leisure}") if leisure_count else ("尚未安排" if expected_leisure else "不適用"))
+        cols[2].metric("全團預估總費用",(f"已知 NT$ {(meal+leisure)*current_req['people']+park}" if cost_incomplete else f"NT$ {(meal+leisure)*current_req['people']+park}") if any_cost_known else "尚未估算")
+    if cost_incomplete:st.caption("已知費用只包含目前可估算項目，未確認費用不視為零。若只有停車已查到，總額僅包含停車。")
     st.markdown("#### 行程時間軸")
-    display_plan(active,st.session_state.active_request)
+    addresses=[evidence.get(i["place_id"],{}).get("address") for i in result["itinerary"]]
+    if active["dataset"]!="demo" and len(addresses)>=2 and all(addresses):
+        route_params={"api":1,"origin":addresses[0],"destination":addresses[-1],"travelmode":{"汽車":"driving","步行":"walking","大眾運輸":"transit"}.get(current_req["transport"],"walking")}
+        if len(addresses)>2:route_params["waypoints"]="|".join(addresses[1:-1])
+        st.link_button("查看整段行程路線 ↗","https://www.google.com/maps/dir/?"+urlencode(route_params),use_container_width=True,key=f"whole_route_{version}")
+        st.caption("交由地圖服務確認距離與實際交通時間，非本站即時路線計算。")
+    display_plan(active,current_req)
     visible_notes=[u for u in result["unknowns"] if "網路找到" not in u and "官方網站即時補查" not in u]
     if visible_notes:
         with st.expander("出發前注意事項",expanded=result["status"]!="planned"):
             for u in visible_notes:st.write("• "+u)
     st.divider()
-    st.subheader("臨時變更？")
-    st.caption("以目前行程為基礎。即時模式將重新搜尋；留下仍符合的安排，替換受影響項目。")
+    st.subheader("臨時變更？",anchor="replan")
+    st.markdown('<div class="pb-note"><b>Plan B 時刻</b>　遇到變動不用重來。選擇發生的事，再更新行程，原計畫也會保留供比較。</div>',unsafe_allow_html=True)
     event=st.radio("發生什麼變動？",["餐廳客滿","下雨","時間調整","停車超預算","其他變動"] if req["transport"]=="汽車" else ["餐廳客滿","下雨","時間調整","其他變動"],horizontal=True,key="change_event")
     ids=[i["place_id"] for i in active["result"]["itinerary"]]
     ev=answer_evidence(active)
@@ -264,6 +281,7 @@ if "active_answer" in st.session_state:
                 newreq["exclude_ids"]=list(dict.fromkeys(req["exclude_ids"]+[exclude]))
                 p=ev.get(exclude,{})
                 newreq["exclude_names"]=list(dict.fromkeys(req.get("exclude_names",[])+[x for x in (p.get("name"),p.get("address")) if x]))[:20]
+            if event=="下雨":newreq["rain_active"]=True
             if event=="時間調整":newreq.update(start_time=new_start.strftime("%H:%M"),end_time=new_end.strftime("%H:%M"))
             if new_notes:newreq["notes"]=new_notes
             if event=="停車超預算":newreq["parking_budget"]=int(new_cap)
@@ -278,7 +296,8 @@ if "active_answer" in st.session_state:
                 st.rerun()
 
     if "previous_answer" in st.session_state:
-        st.subheader("行程變更前後對照")
+        st.subheader("行程變更前後對照",anchor="plan-changes")
+        st.caption("先查看變動摘要，再比對舊版與最新版。原行程僅供參考。")
         plan_diff(st.session_state.previous_answer,active)
         left,right=st.columns(2)
         with left:
@@ -294,15 +313,16 @@ if "active_answer" in st.session_state:
                     display_plan(h["before"],h["request"],compact=True)
     if result["status"]!="planned" and evidence:
         with st.expander("已查到的候選資料（不代表已排入行程）"):
-            for p in evidence.values():
-                st.write(p["name"],p.get("price_max",p.get("estimated_total_fee")),"元")
-                if p.get("source_url"):st.link_button("候選資料來源："+p["id"],p["source_url"])
+            for n,p in enumerate(evidence.values()):
+                amount=p.get("price_max",p.get("estimated_total_fee"))
+                st.write(p["name"],("NT$ "+str(amount)) if amount is not None else "價格待確認")
+                if ui.public_link(p.get("source_url")):st.link_button("候選資料來源 ↗",p["source_url"],key=f"candidate_source_{version}_{n}",use_container_width=True)
     unknown_candidates=list({p["id"]:p for t in active["trace"] for p in t.get("results",{}).get("unknown_candidates",[])}.values())
     if unknown_candidates:
         with st.expander("找到但尚未能排入的真實候選（價格或時段未知）"):
             for p in unknown_candidates:
                 st.write(p["name"],p.get("address"),p.get("price_max"),p.get("opening_hours"))
-                if p.get("source_url"):st.markdown(f"[{p['name']} 來源]({p['source_url']})")
+                if ui.public_link(p.get("source_url")):st.link_button("查看來源 ↗",p["source_url"],key=f"unknown_source_{version}_{p['id']}",use_container_width=True)
     with st.expander("技術與驗收紀錄｜Agent 工具軌跡",expanded=False):
         st.write(f"模型 {active['model_calls']} 次｜工具 {active['tool_calls']} 次｜網路搜尋動作 {active.get('web_actions',0)} 次｜Token：輸入 {active['tokens']['input']} / 輸出 {active['tokens']['output']}")
         for u in result["unknowns"]:
@@ -312,5 +332,6 @@ if "active_answer" in st.session_state:
             st.json(t,expanded=False)
         st.download_button("下載驗收 JSON",data=__import__("json").dumps(active,ensure_ascii=False,indent=2),file_name="plan_b_acceptance.json",mime="application/json")
 
+st.markdown('<div class="pb-foot"><b>PLAN B · 一起把計畫變成下一站。</b><br>行程依公開來源估算。實際營業、費用、路況、空位及供應以現場資訊為準。</div>',unsafe_allow_html=True)
 calls_display.write(f"本次連線模型使用：{st.session_state.model_calls}/30")
 replans_display.write(f"行程變更：{st.session_state.replans}/5")

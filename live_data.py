@@ -169,6 +169,7 @@ def fetch_public_web(client,model,req,previous_names=(),category="餐飲"):
     city="新北市" if req["district"]=="新店區" else "台北市"
     term={"餐飲":f"平價晚餐 {req['budget_per_person']}元以下 牛肉麵 拉麵 咖哩 丼飯 火鍋 便當 菜單 主餐價格 分店營業時間","休閒":"晚上 室內 商場 書店 電子遊樂 桌遊 電影院 營業時間 免費入場 門票","停車":"公有停車場 小型車 每小時 費率 營業時間"}[category]
     if category=="停車":query["parking_budget"]=req["parking_budget"]
+    if req.get("rain_active"):query["rain_active"]=True
     if previous_names:query["previous_places"]=list(previous_names)[:8]
     if req.get("notes"):query["preferences"]=req["notes"]
     if req.get("exclude_names"):query["exclude_places"]=req["exclude_names"]
@@ -226,11 +227,28 @@ def live_weather(district,date,time,now=None):
     except (httpx.HTTPError,ValueError,KeyError,TypeError):pass
     return base
 
+def time_fits(p,req):
+    if not req:return bool(p.get("schedule_windows"))
+    if p.get("schedule_date")!=req["date"]:return False
+    length=45 if p.get("category")=="餐飲" else 30
+    start,end=_minutes(req["start_time"]),_minutes(req["end_time"])
+    for a,b,c in p.get("schedule_windows",[]):
+        x=max(start,clock(a));y=min(end,clock(b,True))
+        if y-x>=min(length,end-start) and x<=clock(c,True):return True
+    return False
+
+def candidate_fits(p,req):
+    price=p.get("price_max")
+    if price is None or price>req["budget_per_person"] or not time_fits(p,req):return False
+    if p.get("category")=="戶外休閒" and (req.get("rain_active") or req.get("event")=="下雨" or "室內" in req.get("notes","")):return False
+    return True
+
 def search_live_places(data,args):
     eligible,unknown=[],[]
+    req=data.get("request")
     for p in data.get("places",[]):
         if p["category"]!=args["category"] or p["id"] in args["exclude_ids"] or (args["indoor_only"] and not p["indoor"]):continue
-        if p["price_max"] is None or not p["schedule_windows"]:unknown.append(p)
+        if p["price_max"] is None or not time_fits(p,req):unknown.append(p)
         elif p["price_max"]<=args["budget_per_person"]:eligible.append(p)
-    conditional=[p for p in unknown if p['category']!='餐飲' and p.get('schedule_windows')] if not eligible else []
+    conditional=[p for p in unknown if p['category']!='餐飲' and time_fits(p,req)] if not eligible else []
     return {"status":"ok" if eligible else ("partial" if conditional else "insufficient"),"dataset":"live","results":eligible[:6] or conditional[:3],"unknown_candidates":unknown[:6],"note":"價格已知候選優先；僅在無可核對價格的休閒選項時允許有營業時段的暫定候選（費用待確認），不得宣稱已滿足預算。"}

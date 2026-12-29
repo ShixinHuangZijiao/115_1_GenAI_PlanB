@@ -1,6 +1,7 @@
 """Direct live official-source connectors. Parse current HTML, never read cached snapshots."""
 import re
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
 import httpx
 from bs4 import BeautifulSoup
 from tools import TAIPEI, _minutes
@@ -9,9 +10,13 @@ from live_data import identity, meal_price
 Y_STORES="https://yoshinoya.com.tw/stores/"
 Y_MENU="https://yoshinoya.com.tw/charcoal-grilled-beef-donburi/"
 MALL="https://www.tcma.gov.taipei/News_Content.aspx?n=0D4E37187A7154F0&s=3CDB32A9AC16BEEA&sms=42464882E656FEC0"
+Q_STORES={k:"https://www.chientu.com.tw/page/store/show.aspx?lang=TW&num="+n for k,n in {"中正區":"6","文山區":"63","新店區":"11"}.items()}
+Q_MENU="https://www.chientu.com.tw/page/news/show.aspx?lang=TW&num=1561&page=1"
+SIX="https://6orientalsavor.com/"
+ALLOWED={Y_STORES,Y_MENU,MALL,Q_MENU,SIX,*Q_STORES.values()}
 
 def fetch_text(url):
-    if url not in (Y_STORES,Y_MENU,MALL):raise ValueError("unapproved direct source")
+    if url not in ALLOWED:raise ValueError("unapproved direct source")
     with httpx.Client(timeout=12,follow_redirects=False,headers={"User-Agent":"PlanB educational itinerary app; public source lookup"}) as c:
         r=c.get(url);r.raise_for_status()
         if len(r.content)>4_000_000:raise ValueError("source too large")
@@ -19,7 +24,7 @@ def fetch_text(url):
 
 def y_hours(raw,day):
     # Parse the live page's daily / weekday time patterns. Fail closed on unexplained new layouts.
-    v=re.sub(r"\s+","",raw).replace("星期","週").replace("到","至").replace("～","~").replace("－","-")
+    v=re.sub(r"\s+","",raw).replace("星期","週").replace("周","週").replace("到","至").replace("～","~").replace("－","-")
     days="一二三四五六日"
     # No weekday qualifiers: repeated daily time range.
     daily=re.fullmatch(r"(\d{2}:\d{2})[~\-]?(隔日)?(\d{2}:\d{2})",v)
@@ -33,8 +38,60 @@ def y_hours(raw,day):
         if day in span:out.append((m[3],"24:00" if m[4] else m[5]))
     return out
 
+def direct_preference_ok(req,food,chain):
+    # Do not silently use a meat or chain restaurant for explicit contradictory constraints.
+    notes=req.get("notes","")
+    if re.search(r"素食|純素|全素|vegan|vegetarian|蔬食",notes,re.I):return False
+    if chain and re.search(r"(不要|不想|不吃|拒絕).{0,6}連鎖",notes):return False
+    if re.search(r"(不吃|不要|過敏|禁吃).{0,5}牛",notes) and "牛" in food:return False
+    if re.search(r"(不吃|不要|過敏|禁吃).{0,5}鴨",notes) and "鴨" in food:return False
+    if re.search(r"(不吃|不要|過敏|禁吃).{0,5}(魚|海鮮)",notes) and ("鰹" in food or "海鮮" in food):return False
+    # Obvious cuisine requests should not be overridden by the connector.
+    if re.search(r"(只要|只吃|一定要|想吃|改吃).{0,6}(義式|義大利|韓式|韓國|泰式|泰國|西餐|素食|中式)",notes):return False
+    return True
+
+def food_row(req,stamp,name,addr,amount,item,windows,hours,store,menu):
+    pid=identity(name,addr)
+    if req["district"] not in addr or amount>req["budget_per_person"] or pid in req["exclude_ids"] or name in req.get("exclude_names",[]) or addr in req.get("exclude_names",[]):return None
+    windows=[w for w in windows if max(w[0],req["start_time"])<min(w[1],req["end_time"])]
+    if not windows:return None
+    return {"id":pid,"district":req["district"],"name":name,"address":addr,"category":"餐飲","indoor":True,"price_min":amount,"price_max":amount,"price_basis":f"官方菜單公告：{item} NT$ {amount}；現場品項與額外費用需確認。","source_url":store,"hours_source_url":store,"price_source_url":menu,"source_ids":[pid],"source_kind":"live_web","retrieval_method":"official_http","checked_at":stamp,"schedule_date":req["date"],"schedule_windows":windows,"opening_hours":hours,"availability":"unknown"}
+
+def q_rows(store,menu,req,stamp,url):
+    if not direct_preference_ok(req,"薑母鴨鍋",True) or "全門市" not in menu:return []
+    amount=re.search(r"錢都x雅方薑母鴨\s*(\d{2,4})\s*元",menu,re.I)
+    m=re.search(r"門市資訊\s*錢都日式涮涮鍋-([^\s(]+店)\s*\([^)]*\)\s*電話[：:]\s*[^\s]+\s*地址[：:]\s*(.*?)\s*營業時間[：:]\s*(.*?)\s*回列表頁",store)
+    if not amount or not m:return []
+    # Take only the interval matching the request's weekday. Late closing is clipped at midnight.
+    raw=m[3];norm=re.sub(r"\s+","",raw).replace("周","週").replace("～","~").replace("–","-").replace("－","-")
+    weekday=datetime.fromisoformat(req["date"]).weekday();days="一二三四五六日";windows=[]
+    parts=re.split(r"[，,；;]",norm)
+    for part in parts:
+        h=re.fullmatch(r"(?:週([一二三四五六日])(?:至週([一二三四五六日]))?)?(\d{2}:\d{2})[~\-](\d{2}:\d{2})\(?最後收客(?:時間)?[：:]?(\d{2}:\d{2})\)?",part)
+        if not h:return []
+        if h[1] and not days.index(h[1])<=weekday<=days.index(h[2] or h[1]):continue
+        a,b,c=h[3],h[4],h[5]
+        if b<=a:b="24:00"
+        if c<a:c="24:00"
+        if a<=c<=b:windows.append([a,b,c])
+    row=food_row(req,stamp,"錢都"+m[1],m[2].strip(),int(amount[1]),"雅方薑母鴨鍋",windows,raw,url,Q_MENU)
+    return [row] if row else []
+
+def six_rows(page,req,stamp):
+    if not direct_preference_ok(req,"鰹香醬油拉麵",False):return []
+    m=re.search(r"鰹香[・‧．]醬油拉麵\s+[^0-9]{1,100}\s+(\d{2,3})(?!\d)",page)
+    a=re.search(r"地址\s+\d{3}\s+(台北市文山區.*?)\s+電話",page)
+    h=re.search(r"營業時間\s+週一\s*[–－-]\s*週五\s+(\d{2}:\d{2})[–－-](\d{2}:\d{2})[・･]\s*(\d{2}:\d{2})[–－-](\d{2}:\d{2})\s+週六\s*[–－-]\s*週日\s+(\d{2}:\d{2})[–－-](\d{2}:\d{2})[・･]\s*(\d{2}:\d{2})[–－-](\d{2}:\d{2})",page)
+    if not(m and a and h):return []
+    addr=re.sub(r"\s+","",a[1]);day=datetime.fromisoformat(req["date"]).weekday()
+    offset=1 if day<5 else 5;windows=[[h[offset],h[offset+1],h[offset+1]],[h[offset+2],h[offset+3],h[offset+3]]]
+    row=food_row(req,stamp,"六宴食堂",addr,int(m[1]),"鰹香醬油拉麵",windows,h[0],SIX,SIX)
+    return [row] if row else []
+
+
 def meal_rows(stores,menu,req,stamp):
     result=[]
+    if not direct_preference_ok(req,"炭香牛燒肉丼",True):return result
     # This is an exact current published menu item; never use a cached amount.
     m=re.search(r"炭香牛燒肉丼\s*[｜|：:]\s*(?:只要\s*)?(\d{2,4})\s*元",menu)
     service=re.search(r"🕙\s*(\d{2}:\d{2})\s*[－~～\-]\s*(\d{2}:\d{2})",menu)
@@ -74,16 +131,30 @@ def mall_rows(text,req,stamp):
 def discover_official(req,category):
     stamp=datetime.now(TAIPEI).isoformat(timespec="seconds")
     sources={}
-    try:
-        if category=="餐飲":
-            stores=fetch_text(Y_STORES);menu=fetch_text(Y_MENU)
-            sources={Y_STORES:"吉野家官方店舖資訊",Y_MENU:"吉野家官方餐點公告"}
-            rows=meal_rows(stores,menu,req,stamp)
-        elif category=="休閒" and req["district"]=="中正區":
-            text=fetch_text(MALL)
-            sources={MALL:"臺北市市場處官方台北地下街"}
+    if category=="餐飲":
+        # Multiple independent official providers: one unavailable page cannot block others.
+        urls=[Y_STORES,Y_MENU,Q_STORES[req["district"]],Q_MENU]
+        if req["district"]=="文山區":urls.append(SIX)
+        def load(url):
+            try:return url,fetch_text(url)
+            except (httpx.HTTPError,ValueError,KeyError,TypeError):return url,None
+        with ThreadPoolExecutor(max_workers=4) as pool:pages=dict(pool.map(load,urls))
+        titles={Y_STORES:"吉野家官方店舖資訊",Y_MENU:"吉野家官方餐點公告",Q_STORES[req["district"]]:"錢都官方門市",Q_MENU:"錢都官方品項公告",SIX:"六宴食堂官方菜單及營業時間"}
+        sources={url:titles[url] for url,t in pages.items() if t}
+        rows=[]
+        parsers=[]
+        if pages.get(Y_STORES) and pages.get(Y_MENU):parsers.append(lambda:meal_rows(pages[Y_STORES],pages[Y_MENU],req,stamp))
+        q=Q_STORES[req["district"]]
+        if pages.get(q) and pages.get(Q_MENU):parsers.append(lambda:q_rows(pages[q],pages[Q_MENU],req,stamp,q))
+        if pages.get(SIX):parsers.append(lambda:six_rows(pages[SIX],req,stamp))
+        for parse in parsers:
+            try:rows.extend(parse())
+            except (ValueError,KeyError,TypeError):pass
+        return {"status":"ok" if rows else ("insufficient" if sources else "unavailable"),"places":rows,"sources":sources,"retrieved_at":stamp}
+    if category=="休閒" and req["district"]=="中正區":
+        try:
+            text=fetch_text(MALL);sources={MALL:"臺北市市場處官方台北地下街"}
             rows=mall_rows(text,req,stamp)
-        else:return {"status":"not_applicable","places":[],"sources":{},"retrieved_at":stamp}
-        return {"status":"ok" if rows else "insufficient","places":rows,"sources":sources,"retrieved_at":stamp}
-    except (httpx.HTTPError,ValueError,KeyError,TypeError):
-        return {"status":"unavailable","places":[],"sources":sources,"retrieved_at":stamp}
+            return {"status":"ok" if rows else "insufficient","places":rows,"sources":sources,"retrieved_at":stamp}
+        except (httpx.HTTPError,ValueError,KeyError,TypeError):return {"status":"unavailable","places":[],"sources":sources,"retrieved_at":stamp}
+    return {"status":"not_applicable","places":[],"sources":{},"retrieved_at":stamp}
