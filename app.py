@@ -163,6 +163,11 @@ def display_plan(answer,request,compact=False):
             from meal_style import meal_label
             st.markdown(ui.stop_head(j+1,name,p.get("category",""),addr,i["start"],i["end"],i["estimated_cost_per_person"],compact,browse_assumption=p.get("browse_assumption",False),meal_label=meal_label(i["start"],i["end"]) if p.get("category")=="餐飲" else None),unsafe_allow_html=True)
             if p.get("browse_assumption"):st.caption("僅逛街／閱讀、不購物或使用付費設施；NT$ 0 是本次支出假設，入場費與低消仍待確認。")
+            if p.get("category")=="餐飲" and p.get("meal_style_evidence"):
+                from meal_style import wanted
+                labels=wanted(request,meal_label(i["start"],i["end"]))
+                matching=[x+"："+p["meal_style_evidence"][x] for x in labels if x in p["meal_style_evidence"]]
+                if matching:st.caption("菜系依據："+"；".join(matching))
             if google_row(p):
                 st.markdown('<span translate="no" style="font:14px Roboto,Arial,sans-serif;color:inherit">Google Maps</span>',unsafe_allow_html=True)
                 st.caption(p.get("price_basis","")+"；"+p.get("opening_hours",""))

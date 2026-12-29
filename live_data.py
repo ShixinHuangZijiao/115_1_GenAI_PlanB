@@ -249,6 +249,10 @@ def fetch_public_web(client,model,req,previous_names=(),category="餐飲"):
             if req.get("retry_focus"):
                 scope+=" 此輪只針對補查目標中已從獨立來源發現的場館，逐一查官網／收費表、地址、日期與時段；優先使用前次公開來源 URL，沒有資料仍保留名稱及來源，勿把其他場館價格套用。"
 
+    if req.get("billiards_tariff_recheck"):
+        query["指定撞球場館費率複核"]=req.get("retry_focus",[])
+        term="；".join(x["name"]+" "+x.get("source_url","")+" 撞球收費 營業時間" for x in query["指定撞球場館費率複核"] if isinstance(x,dict))
+        scope+=" 此輪優先逐一查指定獨立公開場館官網及費率、地址與指定日期營業時段；不要重複一般名稱搜尋，不得把缺少明確計費對象或日期適用範圍的場館價格猜作符合。只回傳指定場館，無費率仍保留候選。"
     if req.get("preserve_only"):
         # Only independent public venues already selected by the user are rechecked.
         query.pop("required_time_slots",None)

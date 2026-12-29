@@ -232,6 +232,7 @@ def verify(plan, req, evidence, weather, previous):
             issues.append(p["name"]+"：價格未知");continue
         if p["price_max"] is None:issues.append(p["name"]+"：暫定休閒地點，費用待確認")
         if p.get("activity_fee_verified"):issues.append(p["name"]+"：指定活動費用依公告計算；場次供應及額外費用仍待確認。")
+        if p.get("activity_fee_verified") and p.get("regular_hours_only"):issues.append(p["name"]+"：一般收費／時段不等同指定日期特殊營業保證，請先核對。")
         if p.get("browse_assumption"):issues.append(p["name"]+"：僅逛街不購物、未使用付費設施的預算估計；入場費與低消尚未證實。")
         if p["category"]=="戶外休閒":
             safe=not (req["event"]=="下雨" or req.get("rain_active",False)) and weather_covers(weather,req["date"],s,e)
@@ -276,7 +277,7 @@ def verify(plan, req, evidence, weather, previous):
     for c in plan["changes"]:
         if isinstance(c,dict) and c.get("old_id") in prior_ids and c.get("old_id") not in current_ids and c.get("new_id") in current_ids and c["old_id"]!=c["new_id"] and isinstance(c.get("reason"),str):changes.append(c)
     if weather and weather.get("status")=="ok":sources.update(weather["source_ids"])
-    critical=any(p["estimated_cost_per_person"] is None or evidence.get(p["place_id"],{}).get("browse_assumption") for p in accepted) or len(accepted)!=len(plan["itinerary"]) or (meal_required and not meal_ok) or (leisure_required and not leisure_ok) or (req["transport"]=="汽車" and park is None)
+    critical=any(p["estimated_cost_per_person"] is None or evidence.get(p["place_id"],{}).get("browse_assumption") or (evidence.get(p["place_id"],{}).get("activity_fee_verified") and evidence.get(p["place_id"],{}).get("regular_hours_only")) for p in accepted) or len(accepted)!=len(plan["itinerary"]) or (meal_required and not meal_ok) or (leisure_required and not leisure_ok) or (req["transport"]=="汽車" and park is None)
     day_missing,day_gaps=day_plan.coverage(req,accepted,evidence)
     if day_missing:issues.append("未完成時段："+ "、".join(day_missing));critical=True
     if day_gaps:issues.append("尚未合理安排的時間區間："+ "、".join(a+"–"+b for a,b in day_gaps));critical=True
@@ -661,6 +662,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             rounds+=1;web_rounds+=1
             lookup={**model_req,"search_districts":scope}
             if focus:lookup["retry_focus"]=focus
+            if stage=="billiards_tariff_recheck":lookup["billiards_tariff_recheck"]=True
             if preserve_only:lookup["preserve_only"]=preserve_only
             elif category=="餐飲" and target_meal_id and previous:
                 old_target=next(x for x in previous["itinerary"] if x["place_id"]==target_meal_id)
@@ -691,7 +693,10 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 live_notes.append(note)
                 trace.append({"name":"live_web_search","arguments":args,"status":"unavailable","results":{"status":"unavailable","note":note}})
         def retrieve_category(category):
-            from leisure import entertainment_only
+            from leisure import entertainment_only,billiards_only,is_billiards
+            def billiards_focus(scope):
+                # Only independent, cited public discoveries. Never use Google names or details.
+                return [{"name":p["name"],"address":p["address"],"source_url":p["source_url"],"missing":[k for k in ("price_max","schedule_windows") if p.get(k) is None or p.get(k)==[]]} for p in live["places"] if p.get("district") in scope and is_billiards(p) and not google_row(p) and p.get("source_url") and not candidate_fits(p,req)][:4]
             if category in retrieved:return
             retrieved.add(category)
             refresh_category(category)
@@ -731,7 +736,9 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 if not enough(category) and can_retry():
                     candidates=[p for p in live["places"] if ((p["category"]=="餐飲")== (category=="餐飲"))][:5] if category!="停車" else []
                     focus=[{"name":p["name"],"missing":[k for k in ("price_max","schedule_windows") if p.get(k) is None or p.get(k)==[]],"reason":"價格或時段不符時改查其他候選"} for p in candidates]
-                    web_lookup(category,(req["district"],),"targeted_retry",focus + ["找不同候選，核查完整主餐價格、日期時段或官方費率；較長行程需不同時段與累計餐費預算", *[s[0]+" "+day_plan.hh(s[2])+"–"+day_plan.hh(s[3]) for s in day_plan.slots(req) if s[1]==category]],entertainment_kind="late" if category=="休閒" and entertainment_only(req) else None)
+                    exact=billiards_focus((req["district"],)) if category=="休閒" and billiards_only(req) else []
+                    if exact:web_lookup(category,(req["district"],),"billiards_tariff_recheck",exact)
+                    else:web_lookup(category,(req["district"],),"targeted_retry",focus + ["找不同候選，核查完整主餐價格、日期時段或官方費率；較長行程需不同時段與累計餐費預算", *[s[0]+" "+day_plan.hh(s[2])+"–"+day_plan.hh(s[3]) for s in day_plan.slots(req) if s[1]==category]],entertainment_kind="late" if category=="休閒" and entertainment_only(req) else None)
                 if req.get("allow_nearby"):
                     nearby=NEARBY_DISTRICTS.get(req["district"],())
                     if not nearby:return
@@ -746,6 +753,9 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                     if scope:
                         google_lookup(category,scope,"nearby_fallback",True)
                         if category=="停車" or not enough(category):web_lookup(category,scope,"nearby_fallback",["維持原預算及日期時段；只查列出的鄰區，回傳實際地址"],entertainment_kind="late" if category=="休閒" and entertainment_only(req) else None)
+                        if category=="休閒" and billiards_only(req) and not enough(category) and can_retry():
+                            exact=billiards_focus(scope)
+                            if exact:web_lookup(category,scope,"billiards_tariff_recheck",exact)
             # Independent category counts cannot prove that lunch, leisure and dinner fit together.
             # Joint lookahead only after both category tool scopes are authorized; not a prefetch. No Google data goes to a model.
             if category!="停車" and day_plan.slots(req) and not target_meal_id and all(c in retrieved and enough(c) for c in categories if c!="停車"):
