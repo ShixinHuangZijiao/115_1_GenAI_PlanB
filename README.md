@@ -1,8 +1,8 @@
 # Plan B｜AI 外出行程應變代理人
 
-目前狀態：核可後的新專案骨架；尚未完成 Agent 功能、資料蒐集、線上部署或驗收。
+目前狀態：已完成基本雲端版與固定資料的真實模型開車案例；新增即時網路搜尋模式與可視化重排。正式即時雲端驗證仍需實測，歷史驗收結果見期末驗收表。
 
-## 功能與架構（預定）
+## 功能與架構
 依 SPEC.md 實作初始規劃、Agent 工具選擇、事件應變。使用 Streamlit、OpenAI Responses API、外部公開資料快照、Python 確定性檢查。教師第 14 週精簡版為 Agent 實作參考：https://github.com/shuochenghu/115_1_GenAI-App-Development-Student/tree/main/week14/week14_agent_lite
 
 ## 本機啟動
@@ -14,9 +14,9 @@ python -m venv .venv
 雲端部署時入口為 app.py。先設定 Secrets 的 OPENAI_API_KEY 與 OPENAI_MODEL；不要提交真實金鑰。使用者按下測試鍵才會呼叫 API。API 測試目前尚未執行。
 
 ## 限制
-尚未接上資料、Agent 迴圈及重新規劃，當前僅骨架。最終限制見 SPEC.md。
+即時資料搜尋不等於即時訂位、保證營業或即時停車空位。三行政區與今日至後兩天是目前範圍。
 ## 成本
-尚未發出真實 API 請求。核可後按 SPEC 的上限與實際模型定價記錄用量。
+即時模式最多 1 次搜尋模型請求（最多 2 次 hosted web search 動作）及 5 次 Agent 請求。每 session 30 次模型請求／5 次重排，單服務程序 200 次。搜尋工具另有費用；不保證固定美元上限。管理者需控制 API 專案預算及配額。
 
 ## 目前驗證
 本機 AppTest 初始畫面通過，實際 API 呼叫 0 次；尚未部署及驗收 Agent。
@@ -39,3 +39,12 @@ https://shixin-plan-b-agent.streamlit.app/ 已於 2026-12-29 建置，公開及�
 
 ### 真實驗收問題修正（2026-12-29）
 第一次雲端實測 8 次，4 PASS／4 FAIL。修正查詢條件由原請求校正、真實資料來源與估算費用由程式帶入、缺少必要工具時 bounded guardrail、失敗原因及候選顯示、行程內容選擇。共 42 個離線測試通過；不可視為 42 次真實模型驗收。
+
+## 即時網路搜尋產品升級（2026-12-29）
+- 預設「即時網路搜尋」；每次規劃或重排，使用 OpenAI Responses API 的 web_search（external_web_access=true，來源清單及引用）取得資料；原始資料快照與虛構驗收資料明確分隔。
+- 只接受搜尋工具回傳的 HTTPS 來源 URL、指定行政區地址、明確日期與可核對的時段、具來源的品項價格，沒有證據不安排，候選仍可顯示。不把模型擷取的資訊當成已向店家查證的實價；無實時空位或訂位承諾。搜尋失敗回報，絕不偷偷降級為快照。
+- Open-Meteo 即時逐時預報，戶外時段跨小時逐段核對；無預報不排戶外。免費來源僅適用非商業用途，正式商業化須核對授權與方案。
+- 重排：餐廳客滿、下雨、停車超預算、時間調整、其他需求；排除已標記的地點，重新查網路，保留既有行程版本、可讀的保留/新增/刪除差異及費用；地圖連結提供使用者實際導航，15 分鐘僅是規劃緩衝，不是路線 API。
+- 管理者 Secrets：OPENAI_API_KEY、OPENAI_MODEL、SMOKE_TEST_TOKEN；可選 OPENAI_WEB_SEARCH_MODEL，預設沿用 OPENAI_MODEL。若模型不支援 web_search，明確報錯；不靜默換模型。公開登入/付費 API 前仍須建置跨重啟持久配額、逐使用者用量與妥善授權。暫保留測試碼，不把金鑰開放給任意陌生人。
+- 官方技術資料：https://platform.openai.com/docs/guides/tools-web-search 和 https://open-meteo.com/en/docs。
+- 測試：python -B -m unittest -v test_tools test_agent test_app test_live（離線替身不構成真實網路驗收）。

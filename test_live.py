@@ -1,0 +1,85 @@
+import unittest
+import json
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import patch
+from agent import run_agent,normal_open,weather_covers
+from tools import TAIPEI
+from live_data import parse_results,fetch_public_web,identity,search_live_places
+from test_agent import Fake,places,park,final,item,req
+
+SRC="https://example.org/venue"
+MENU="https://example.org/menu"
+HOURS="https://example.org/hours"
+SOURCES={SRC:"venue",MENU:"menu",HOURS:"hours"}
+TODAY=(datetime.now(TAIPEI).date()+timedelta(days=1)).isoformat()
+def request(**kwargs):
+    return req(date=TODAY,**kwargs)
+def venue(**kwargs):
+    return dict(name="網路測試餐廳",address="臺北市文山區測試路1號",category="餐飲",indoor=True,date=TODAY,source_url=SRC,hours_source_url=HOURS,hours_evidence="每日 11:00-22:00",windows=[dict(start="11:00",end="22:00",last_entry="21:00")],price_source_url=MENU,price=260,price_evidence="指定套餐含費用 260 元")|kwargs
+def search_response(rows=(),parking=(),sources=SOURCES):
+    items=[dict(type="web_search_call",action=dict(sources=[dict(url=u,title=t) for u,t in sources.items()]))]
+    return SimpleNamespace(output=items,output_text=json.dumps(dict(places=list(rows),parking=list(parking)),ensure_ascii=False),status="completed",usage=SimpleNamespace(input_tokens=100,output_tokens=50))
+def parking(**kwargs):
+    return venue(name="測試停車",address="臺北市文山區測試路5號",hourly=20,unit_minutes=30,uniform_rate=True,price_evidence="全日每小時20元",windows=[dict(start="00:00",end="24:00",last_entry="24:00")])|kwargs
+class TestLive(unittest.TestCase):
+    def test_search_citation_required(self):
+        p,_=parse_results({"places":[venue(source_url="https://example.org/fabricated")]},SOURCES,request(),"stamp")
+        self.assertEqual(p,[])
+    def test_price_and_hours_require_source(self):
+        p,_=parse_results({"places":[venue(price_source_url="https://example.org/missing",hours_source_url="https://example.org/missing")]},SOURCES,request(),"stamp")
+        self.assertIsNone(p[0]["price_max"])
+        self.assertEqual(p[0]["schedule_windows"],[])
+        self.assertEqual(search_live_places({"places":p},dict(category="餐飲",exclude_ids=[],indoor_only=False,budget_per_person=400))["results"],[])
+    def test_date_mismatch(self):
+        p,_=parse_results({"places":[venue(date="1999-01-01")]},SOURCES,request(),"stamp")
+        self.assertFalse(normal_open(p[0],TODAY,"18:00","19:00"))
+    def test_district_mismatch(self):
+        p,_=parse_results({"places":[venue(address="臺北市中正區測試路1號")]},SOURCES,request(),"stamp")
+        self.assertFalse(p)
+    def test_parking_fee(self):
+        q=request(transport="汽車")
+        _,p=parse_results({"parking":[parking()]},SOURCES,q,"stamp")
+        self.assertEqual(p[0]["estimated_total_fee"],60)
+        _,p=parse_results({"parking":[parking()]},SOURCES,request(transport="汽車",parking_budget=40),"stamp")
+        self.assertFalse(p)
+    def test_exclusion(self):
+        rid=identity(venue()["name"],venue()["address"])
+        a,_=parse_results({"places":[venue()]},SOURCES,request(exclude_ids=[rid]),"stamp")
+        self.assertFalse(a)
+        a,_=parse_results({"places":[venue(name="改了分店名稱")]},SOURCES,request(exclude_names=[venue()["address"]]),"stamp")
+        self.assertFalse(a)
+    def test_model_budget_and_real_search(self):
+        rid=identity(venue()["name"],venue()["address"])
+        f=Fake([search_response([venue()]),places(),final([item(rid,1)])])
+        a=run_agent(f,"mock",request(),dataset="live",round_budget=6)
+        self.assertEqual(a["result"]["status"],"planned")
+        self.assertEqual(a["result"]["itinerary"][0]["estimated_cost_per_person"],260)
+        self.assertEqual(a["model_calls"],3)
+        self.assertEqual(a["web_actions"],1)
+        self.assertEqual(f.requests[0]["tools"][0]["external_web_access"],True)
+        self.assertEqual(f.requests[0]["max_tool_calls"],2)
+    def test_live_error_no_snapshot_fallback(self):
+        f=Fake([])
+        a=run_agent(f,"mock",request(),dataset="live",round_budget=6)
+        self.assertEqual(a["result"]["status"],"insufficient")
+        self.assertFalse(a["result"]["itinerary"])
+        self.assertEqual(a["model_calls"],1)
+        self.assertEqual(a["trace"][0]["status"],"unavailable")
+    def test_live_search_missing_evidence(self):
+        f=Fake([search_response([venue()],sources={})])
+        a=run_agent(f,"mock",request(),dataset="live",round_budget=6)
+        self.assertFalse(a["result"]["itinerary"])
+    def test_live_budget_no_calls(self):
+        f=Fake([])
+        a=run_agent(f,"mock",request(),dataset="live",round_budget=2)
+        self.assertEqual(a["model_calls"],0)
+    def test_multiple_weather_intervals(self):
+        w={"status":"ok","intervals":[dict(start=TODAY+"T18:00:00+08:00",end=TODAY+"T19:00:00+08:00",rain=False,precipitation_probability=10),dict(start=TODAY+"T19:00:00+08:00",end=TODAY+"T20:00:00+08:00",rain=False,precipitation_probability=20)]}
+        self.assertTrue(weather_covers(w,TODAY,"18:30","19:30"))
+        w["intervals"][1]["rain"]=True
+        self.assertFalse(weather_covers(w,TODAY,"18:30","19:30"))
+    def test_no_past_outdoor(self):
+        w={"status":"ok","intervals":[]}
+        self.assertFalse(weather_covers(w,TODAY,"18:30","19:30"))
+if __name__=="__main__":unittest.main()
