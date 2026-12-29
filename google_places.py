@@ -8,7 +8,7 @@ import httpx
 from tools import TAIPEI
 from live_data import address_district, NEW_TAIPEI, time_fits
 from leisure import google_subtypes,keywords,browse_estimate,BROWSE_TYPES,ENTERTAINMENT_QUERIES
-from meal_style import google_styles,keywords as cuisine_keywords
+from meal_style import google_style_evidence,keywords as cuisine_keywords
 
 ENDPOINT="https://places.googleapis.com/v1/places:searchText"
 FIELD_MASK="places.id,places.displayName,places.formattedAddress,places.googleMapsUri,places.businessStatus,places.currentOpeningHours,places.regularOpeningHours,places.priceRange,places.priceLevel,places.primaryType,places.types,places.attributions"
@@ -126,10 +126,11 @@ def normalize(p,req,scope,category,now=None):
     for x in p.get("attributions",[]) or []:
         if isinstance(x,dict) and isinstance(x.get("provider"),str):
             attrib.append(x["provider"][:100])
+    meal_evidence=google_style_evidence(types,name,primary) if cat=="餐飲" else {}
     row={"id":pid,"district":district,"name":name[:150],"address":address[:200],"category":cat,"indoor":indoor,"price_min":lo,"price_max":hi,
             "price_basis":basis,"source_url":url,"hours_source_url":url,"price_source_url":url if hi is not None else None,"source_ids":[pid],"source_kind":"live_web",
             "retrieval_method":"google_places","checked_at":now.isoformat(timespec="seconds"),"schedule_date":req["date"],"schedule_windows":windows,"opening_hours":hours,
-            "availability":"unknown","google_place_id":raw_id,"meal_styles":google_styles(types,name) if cat=="餐飲" else [],"leisure_subtypes":subtype_tags if cat!="餐飲" else [],"admission_free":False,"admission_paid":bool(cat!="餐飲" and lo is not None and lo>0),"estimated_google_price":hi is not None,"regular_hours_only":regular,"google_attributions":attrib}
+            "availability":"unknown","google_place_id":raw_id,"meal_styles":list(meal_evidence),"meal_style_evidence":meal_evidence,"leisure_subtypes":subtype_tags if cat!="餐飲" else [],"admission_free":False,"admission_paid":bool(cat!="餐飲" and lo is not None and lo>0),"estimated_google_price":hi is not None,"regular_hours_only":regular,"google_attributions":attrib}
     # Only clearly identified retail/public reading places are estimated as non-purchase browsing.
     browse=primary in BROWSE_TYPES or (not primary and bool(types.intersection(BROWSE_TYPES)) and not bool(types.intersection(OUTDOOR|{"movie_theater","museum","amusement_center","art_gallery","bowling_alley"}))) or primary=="market" and bool(re.search(r"地下街|商場|購物中心|百貨|商圈|夜市|市集|市場",name))
     # A library with restricted public access or a mixed entertainment venue is not a retail browsing assumption.
@@ -147,9 +148,16 @@ def query_text(req,scope,category,variant=False):
         label=req.get("query_meal_label")
         period=label or " ".join(target) or ("午餐" if req["end_time"]<="16:00" else "晚餐")
         desired=cuisine_keywords(req,label)
-        if desired:return area+" "+period+" "+desired+" 餐廳"+(" 菜單" if variant else "")
+        target_suffix=""
+        target_budget=req.get("query_target_budget");target_window=req.get("query_slot_window")
+        if type(target_budget) in (int,float) and math.isfinite(target_budget) and 0<=target_budget<=10000 and isinstance(target_window,list) and len(target_window)==2 and all(isinstance(t,str) and re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d|24:00",t) for t in target_window) and target_window[0]<target_window[1]:
+            wanted_date=str(req.get("date",""))
+            try:date_term=" "+date.fromisoformat(wanted_date).isoformat() if re.fullmatch(r"\d{4}-\d{2}-\d{2}",wanted_date) else ""
+            except ValueError:date_term=""
+            target_suffix=f" 每人最多 {target_budget:g} 元 正式主餐 {target_window[0]}–{target_window[1]} 營業"+date_term
+        if desired:return area+" "+period+" "+desired+" 餐廳"+(" 菜單" if variant else "")+target_suffix
         q="平價 家常餐廳 主餐 小吃 牛肉麵 水餃" if variant else "餐廳 在地小吃 便當 麵飯 平價美食"
-        return area+" "+period+" "+q
+        return area+" "+period+" "+q+target_suffix
     window=req.get("query_slot_window")
     when=(" "+window[0]+"–"+window[1]+" 營業") if isinstance(window,list) and len(window)==2 else ""
     if req.get("query_entertainment_kind") in ENTERTAINMENT_QUERIES:return area+" "+ENTERTAINMENT_QUERIES[req["query_entertainment_kind"]]+when

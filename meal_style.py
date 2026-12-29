@@ -62,13 +62,81 @@ def wanted(req,label=None):
 
 def keywords(req,label=None):return "、".join(STYLES[x][2] for x in wanted(req,label))
 
-def google_styles(types,name):
-    tags=[label for label,(_,codes,_) in STYLES.items() if types.intersection(codes)]
-    # Specific dish names must be explicitly visible in the returned place name, not inferred from broad type.
-    if any("restaurant" in t for t in types) or types.intersection({"cafe","diner","meal_takeaway","food_court"}):tags.extend(detect(name))
-    return list(dict.fromkeys(tags))
+# Broad cuisine requests describe the restaurant's cuisine, not simply one dish.
+CUISINES={"義式料理","日式料理","韓式料理","中式料理","台式料理","泰式料理","越式料理","印度料理","墨西哥料理"}
+DISH_CUISINES={"義大利麵":"義式料理","披薩":"義式料理","拉麵":"日式料理","壽司":"日式料理"}
 
-def web_styles(text):return detect(text)
+def _family(style):return style if style in CUISINES else DISH_CUISINES.get(style)
+
+def _families(styles):return {family for style in styles if (family:=_family(style))}
+
+def _compatible(style,families):return not families or _family(style) is None or _family(style) in families
+
+def google_style_evidence(types,name,primary=None):
+    """Primary structured classification outranks an incidental name/secondary tag.
+    A generic primary type may be supplemented by a non-conflicting explicit
+    identity or unique cuisine classification. Multiple conflicting cuisines
+    are ambiguous, not evidence that either requested cuisine dominates.
+    """
+    types=set(types);primary_tags=[label for label,(_,codes,_) in STYLES.items() if primary in codes]
+    secondary=[label for label,(_,codes,_) in STYLES.items() if types.intersection(codes)]
+    name_tags=detect(name) if any("restaurant" in t for t in types) or types.intersection({"cafe","diner","meal_takeaway","food_court"}) else []
+    dominant=_families(primary_tags)
+    if dominant:
+        return {tag:("Google Maps 主要餐廳分類" if tag in primary_tags else "Google Maps 店名／非衝突分類") for tag in dict.fromkeys(primary_tags+secondary+name_tags) if _compatible(tag,dominant)}
+    if primary_tags and primary not in {"restaurant","cafe","diner","meal_takeaway","food_court"}:
+        # A specialised primary (e.g. burger) is not a second broad cuisine solely
+        # because a secondary category says it; direct identity is still useful.
+        secondary=[tag for tag in secondary if _family(tag) is None]
+    named=_families(name_tags);other=_families(secondary)
+    dominant=named if len(named)==1 else other if not named and len(other)==1 else set()
+    ambiguous=len(named)>1 or (not named and len(other)>1)
+    return {tag:("Google Maps 主要餐廳分類" if tag in primary_tags else "Google Maps 店名標示" if tag in name_tags else "Google Maps 非衝突次要分類（主要類型未細分）") for tag in dict.fromkeys(primary_tags+secondary+name_tags) if (not ambiguous or _family(tag) is None) and _compatible(tag,dominant)}
+
+def google_styles(types,name,primary=None):return list(google_style_evidence(types,name,primary))
+
+# Only venue-level classification language marks a broad cuisine. A menu item
+# like 日式咖哩飯 is not equivalent to a 日式料理 restaurant.
+_VENUE_MARK=r"(?:餐廳|餐館|料理店|食堂|專賣店|專門店|小館|restaurant|eatery|cuisine)"
+_PRIMARY_MARK=r"(?:主打|以|專營|專賣|專門經營|主營|主要提供|餐廳類型[：: ]*|菜系[：: ]*|分類[：: ]*)"
+
+def _venue_cuisine(text):
+    matches=[]
+    for style in CUISINES:
+        pattern=STYLES[style][0]
+        if re.fullmatch(r"\s*(?:"+pattern+r")\s*",text,re.I) or re.search(r"(?:"+pattern+r")\s*(?:"+_VENUE_MARK+r"|為主|專門|專賣)|"+_PRIMARY_MARK+r"\s*(?:"+pattern+r")(?![^，。；;,]{0,8}(?:咖哩飯|咖喱飯|義大利麵|意大利麵|烏龍麵|飯糰|炸雞|漢堡|套餐|定食|單品))",text,re.I):
+            matches.append(style)
+    return matches
+
+def _priced_dish(style,text,price):
+    # A dish-only preference may use a directly tied main-dish price; not an
+    # unrelated cheap item from a mixed menu or an incidental menu mention.
+    if type(price) not in (int,float) or price<=0:return False
+    amount=re.escape(str(int(price) if float(price).is_integer() else price))
+    dish=STYLES[style][0]
+    for m in re.finditer(r"(?P<item>(?:"+dish+r")[^，。；;、\n]{0,16}?)(?:NT\$\s*|\$\s*|新臺幣\s*|新台幣\s*)"+amount+r"(?![\d.,])|(?P<item2>(?:"+dish+r")[^，。；;、\n]{0,16}?)"+amount+r"(?![\d.,])\s*(?:元|圓|塊)",text,re.I):
+        item=m.group("item") or m.group("item2")
+        if not any(tag!=style and tag not in CUISINES for tag in detect(item)):return True
+    return False
+
+
+def web_style_evidence(type_evidence,name="",price_evidence="",price=None):
+    # type_evidence must already have an independently cited URL (caller).
+    named=detect(name);venue=_venue_cuisine(type_evidence or "")
+    venue_families=_families(venue)
+    named_families=_families(named)
+    dominant=venue_families or named_families
+    family_conflict=len(dominant)>1 or bool(venue_families and named_families and venue_families.isdisjoint(named_families))
+    out={}
+    for tag in dict.fromkeys(venue+named):
+        if not _compatible(tag,dominant):continue
+        if family_conflict and _family(tag) is not None:continue
+        out[tag]="獨立來源餐廳菜系分類" if tag in venue else "公開店名標示"
+    for tag in STYLES:
+        if tag not in CUISINES and tag!="素食" and not family_conflict and _compatible(tag,dominant) and _priced_dish(tag,price_evidence or "",price):out.setdefault(tag,"獨立菜單該主餐價格")
+    return out
+
+def web_styles(type_evidence,name="",price_evidence="",price=None):return list(web_style_evidence(type_evidence,name,price_evidence,price))
 
 def fits(p,req,label=None):
     if p.get("category")!="餐飲":return True
