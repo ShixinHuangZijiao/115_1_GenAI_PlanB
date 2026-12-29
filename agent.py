@@ -10,6 +10,7 @@ from tools import (DISTRICTS, CATEGORIES, TAIPEI, get_weather, search_places,
 
 MAX_ROUNDS=5
 MAX_API_CALLS=14
+MAX_WEB_ROUNDS=9
 MAX_CALLS=4
 LIMITS={"get_weather":1,"search_places":2,"search_parking":1}
 FUNCTIONS={"get_weather":get_weather,"search_places":search_places,"search_parking":search_parking}
@@ -127,7 +128,11 @@ def dispatch(name,args,req,dataset):
     else:
         if req["transport"]!="汽車" or args["start_time"]!=req["start_time"] or args["end_time"]!=req["end_time"]:raise ValueError("停車不符合交通或時段")
         _number(args["max_total_fee"],0,req["parking_budget"])
-    return FUNCTIONS[name](**args,dataset=dataset)
+    result=FUNCTIONS[name](**args,dataset=dataset)
+    if dataset=="demo" and name=="get_weather" and (req["event"]=="下雨" or req.get("rain_active",False)) and result.get("status")=="ok":
+        # A deliberately simulated incident changes the fixed demo baseline, never a real forecast.
+        return {**result,"rain":True,"precipitation_probability":80,"weather_code":63,"source_ids":["DEMO:RAIN_EVENT"],"note":"虛構驗收：使用者回報下雨事件，覆蓋固定乾燥基準；不是實際天氣。"}
+    return result
 
 def normalize_time(value, day):
     """Accept HH:MM or unambiguous same-day ISO time, never move a slot."""
@@ -567,6 +572,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             trace.append({"name":"google_places_search","arguments":{"category":category,"scope":list(scope),"stage":stage,"meal_label":meal_label,"slot_window":slot_window},"status":found["status"],"results":{"candidate_count":count,"http_status":found.get("http_status"),"note":note}})
         def web_lookup(category,scope,stage="primary",focus=None,entertainment_kind=None):
             nonlocal rounds,web_actions
+            if rounds>=min(MAX_WEB_ROUNDS,round_budget):return
             if progress:progress("正在搜尋"+category+"："+ "、".join(scope)+"…")
             rounds+=1
             lookup={**model_req,"search_districts":scope}
@@ -615,7 +621,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         if req.get("adaptive_search"):
             # Reserve function calls and final response; spend only on unresolved categories.
             reserve_rounds=min(MAX_ROUNDS,len(categories)+2)
-            def can_retry():return rounds<round_budget-reserve_rounds
+            def can_retry():return rounds<min(MAX_WEB_ROUNDS,round_budget-reserve_rounds)
             for category in categories:
                 if enough(category) or not can_retry():continue
                 candidates=[p for p in live["places"] if ((p["category"]=="餐飲")== (category=="餐飲"))][:5] if category!="停車" else []

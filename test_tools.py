@@ -14,8 +14,9 @@ class DataToolsTests(unittest.TestCase):
         self.assertEqual([x["id"] for x in r["results"]],["B"])
     def test_low_budget(self):
         self.assertEqual(search_places("文山區","餐飲",100,True,[],dataset="demo")["results"],[])
-    def test_rain_indoor(self):
-        self.assertTrue(get_weather("文山區","2026-12-29","18:30",dataset="demo")["rain"])
+    def test_dry_baseline_and_indoor_filter(self):
+        r=get_weather("文山區","2026-12-29","18:30",dataset="demo")
+        self.assertFalse(r["rain"]);self.assertEqual(r["source_ids"],["DEMO:DRY_BASELINE"])
         self.assertEqual(search_places("文山區","戶外休閒",400,True,[],dataset="demo")["results"],[])
         self.assertEqual(search_places("文山區","室內休閒",400,True,[],dataset="demo")["results"][0]["id"],"L2")
     def test_parking(self):
@@ -37,7 +38,7 @@ class DataToolsTests(unittest.TestCase):
         with self.assertRaises(ValueError): search_parking("文山區","18:00","21:00",-1)
         with self.assertRaises(ValueError): get_weather("文山區","2026-13-29","18:00",dataset="demo")
     def test_weather_missing(self):
-        self.assertEqual(get_weather("文山區","2026-12-29","20:00",dataset="demo")["status"],"unknown")
+        self.assertEqual(get_weather("文山區","2026-12-29","21:00",dataset="demo")["status"],"unknown")
     def test_weather_out_of_scope(self):
         with self.assertRaises(ValueError): get_weather("文山區","2026-12-31","18:00",dataset="demo",now=datetime(2026,12,28,tzinfo=TAIPEI))
     def test_real_stale_weather(self):

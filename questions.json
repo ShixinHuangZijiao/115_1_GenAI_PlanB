@@ -12,7 +12,7 @@
         "end_time": "21:00",
         "people": 2,
         "budget_per_person": 400,
-        "transport": "步行",
+        "transport": "大眾運輸",
         "parking_budget": 80,
         "notes": "找餐廳",
         "event": "無",
@@ -32,9 +32,10 @@
         "budget_per_person": 400,
         "transport": "汽車",
         "parking_budget": 80,
-        "notes": "安排晚餐",
+        "notes": "安排晚餐及休閒",
         "event": "無",
-        "exclude_ids": []
+        "exclude_ids": [],
+        "plan_type": "餐飲與休閒"
       },
       "expected": "至少兩項工具，P2=60、排除 P1=120"
     },
@@ -48,7 +49,7 @@
         "end_time": "21:00",
         "people": 2,
         "budget_per_person": 400,
-        "transport": "步行",
+        "transport": "大眾運輸",
         "parking_budget": 80,
         "notes": "晚餐",
         "event": "餐廳客滿",
@@ -60,7 +61,7 @@
     },
     {
       "id": 4,
-      "description": "下雨",
+      "description": "下雨：先用固定乾燥基準安排戶外，再回報下雨事件",
       "input": {
         "district": "文山區",
         "date": "2026-12-29",
@@ -72,9 +73,24 @@
         "parking_budget": 80,
         "notes": "晚餐後安排室內景點",
         "event": "下雨",
-        "exclude_ids": []
+        "exclude_ids": [],
+        "plan_type": "餐飲與休閒"
       },
-      "expected": "不排 L1；若有時段可排 L2"
+      "expected": "初始 A＋L1（虛構乾燥）；回報下雨後模擬雨況、不排 L1，若符合則 A 原時段不變＋室內 L2",
+      "baseline_input": {
+        "district": "文山區",
+        "date": "2026-12-29",
+        "start_time": "18:00",
+        "end_time": "21:00",
+        "people": 2,
+        "budget_per_person": 400,
+        "transport": "步行",
+        "parking_budget": 80,
+        "notes": "先安排餐廳A，再安排戶外景點L1至20:00",
+        "event": "無",
+        "exclude_ids": [],
+        "plan_type": "餐飲與休閒"
+      }
     },
     {
       "id": 5,
@@ -111,6 +127,44 @@
         "exclude_ids": []
       },
       "expected": "insufficient、模型呼叫 0"
+    },
+    {
+      "id": 7,
+      "description": "重複工具／超限／模擬 API 失敗",
+      "input": {
+        "district": "文山區",
+        "date": "2026-12-29",
+        "start_time": "18:00",
+        "end_time": "21:00",
+        "people": 2,
+        "budget_per_person": 400,
+        "transport": "大眾運輸",
+        "parking_budget": 80,
+        "notes": "找餐廳",
+        "event": "無",
+        "exclude_ids": []
+      },
+      "procedure": "執行 test_agent 與 test_app 離線替身；不拔除正式金鑰，不為測試消耗20個真實網站任務。",
+      "expected": "拒絕非法或重複查詢、限制次數，未授權不觸發API；錯誤清楚說明。"
+    },
+    {
+      "id": 8,
+      "description": "未登入組員帳號的獨立雲端瀏覽器",
+      "input": {
+        "district": "文山區",
+        "date": "2026-12-29",
+        "start_time": "18:00",
+        "end_time": "21:00",
+        "people": 2,
+        "budget_per_person": 400,
+        "transport": "大眾運輸",
+        "parking_budget": 80,
+        "notes": "找餐廳",
+        "event": "無",
+        "exclude_ids": []
+      },
+      "procedure": "用獨立未登入瀏覽器開啟部署頁；授權測試碼後依序#1/#2/#5，檢查工具紀錄及來源。",
+      "expected": "至少一次真實模型成功，正常／多步／失敗情境均可檢視；實際結果另填期末驗收表。"
     }
   ]
 }

@@ -49,10 +49,22 @@ class AgentTests(unittest.TestCase):
         r,_=execute([weather(),places(),places("室內休閒"),final([item(),item("L2",0,"19:15","20:00")])],req(event="下雨"))
         self.assertEqual(r["result"]["status"],"planned")
         self.assertEqual(r["tool_calls"],3)
-    def test_outdoor_rejected(self):
-        r,_=execute([weather(),places(),places("戶外休閒",indoor=False),final([item(),item("L1",0,"19:15","20:00")])])
+    def test_outdoor_rejected_without_weather_evidence(self):
+        r,_=execute([places(),places("戶外休閒",indoor=False),final([item(),item("L1",0,"19:15","20:00")])])
         self.assertEqual(r["result"]["status"],"partial")
         self.assertEqual(len(r["result"]["itinerary"]),1)
+    def test_teacher_rain_original_then_real_event_replan_demo(self):
+        q=req(plan_type="餐飲與休閒")
+        first,_=execute([weather(),places(),places("戶外休閒",indoor=False),final([item(),item("L1",0,"19:15","20:00")])],q)
+        self.assertEqual(first["result"]["status"],"planned")
+        self.assertEqual([x["place_id"] for x in first["result"]["itinerary"]],["A","L1"])
+        self.assertFalse(first["trace"][0]["results"]["rain"])
+        second,_=execute([weather(),places(),places("室內休閒"),final([item(),item("L2",0,"19:15","20:00")],changes=[{"old_id":"L1","new_id":"L2","reason":"回報下雨"}])],q|{"event":"下雨","rain_active":True},first["result"])
+        self.assertEqual(second["result"]["status"],"planned")
+        self.assertTrue(second["trace"][0]["results"]["rain"])
+        self.assertEqual(second["trace"][0]["results"]["source_ids"],["DEMO:RAIN_EVENT"])
+        self.assertEqual(second["result"]["itinerary"][0],first["result"]["itinerary"][0])
+        self.assertEqual([x["place_id"] for x in second["result"]["itinerary"]],["A","L2"])
     def test_hallucination(self):
         r,_=execute([places(),final([item("invented",200)])])
         self.assertEqual(r["result"]["status"],"insufficient")

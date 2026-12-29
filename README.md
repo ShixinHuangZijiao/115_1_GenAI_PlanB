@@ -1,6 +1,6 @@
 # Plan B｜AI 外出行程應變代理人
 
-目前狀態：已完成多輪雲端即時搜尋與固定驗收；新增 Google Places (New) 結構化地點候選來源，待管理者設定金鑰後進行真實 Google API 驗收。歷史驗收結果見期末驗收表。
+目前狀態（2026-12-29 教師驗收凍結）：公開 GitHub 與 Streamlit 已部署，已用真實 OpenAI API 執行固定合成資料的驗收。依 SPEC 第 6 節逐項實際結果見 [期末驗收表](期末驗收表.md)，其中 #4 修正前未完整通過，修正後離線通過待複驗；#7 只有離線防護測試，#8 已在獨立未登入組員帳號之瀏覽器確認公開頁可開啟及測試碼門檻正常，獨立實際 API 三情境仍待執行；教師可用私下提供之測試碼，不需要登入組員帳號。Google Places 已有實際連線／搜尋，但所有即時娛樂等擴充情境不宣稱完成。固定合成資料不是真實店家、天氣或空位。
 
 ## 功能與架構
 依 SPEC.md 實作初始規劃、Agent 工具選擇、事件應變。使用 Streamlit、OpenAI Responses API、外部公開資料快照、Python 確定性檢查。教師第 14 週精簡版為 Agent 實作參考：https://github.com/shuochenghu/115_1_GenAI-App-Development-Student/tree/main/week14/week14_agent_lite
@@ -11,18 +11,26 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
-雲端部署時入口為 app.py。先設定 Secrets 的 OPENAI_API_KEY 與 OPENAI_MODEL；不要提交真實金鑰。使用者按下測試鍵才會呼叫 API。API 測試目前尚未執行。
+雲端部署時入口為 app.py。管理者於 Secrets 設定 OPENAI_API_KEY、OPENAI_MODEL、SMOKE_TEST_TOKEN；選用 Google 才另設 GOOGLE_PLACES_API_KEY。不要提交任何真實金鑰。`.env`、`.streamlit/secrets.toml` 已忽略且未追蹤；驗收時檢視 HEAD 常見金鑰格式，未見可信真實金鑰。通過測試碼且按下規劃／重排才呼叫 API。
 
 ## 限制
 即時資料搜尋不等於即時訂位、保證營業或即時停車空位。三行政區與今日至後兩天是目前範圍。
 ## 成本
-即時模式依餐飲、休閒、停車獨立提出搜尋請求（最多九次分階段搜尋模型請求及五次 Agent 請求）；hosted web search 的實際動作數另記錄，服務端工具限制不視為絕對費用上限。仍需測試碼，每連線預設 20 次規劃（含重排），可設定 SESSION_PLAN_LIMIT；保留單次任務上限及用量紀錄。搜尋工具另有費用；不保證固定美元上限。管理者需控制 API 專案預算及配額。
+即時模式依餐飲、休閒、停車獨立提出搜尋請求（最多九次分階段搜尋模型請求及五次 Agent 請求）；hosted web search 的實際動作數另記錄，服務端工具限制不視為絕對費用上限。仍需測試碼，每連線預設 20 次規劃（含重排），可設定 SESSION_PLAN_LIMIT；保留單次任務上限及用量紀錄。搜尋工具及 Google Places 另有費用或平台配額；不保證固定美元上限。管理者需控制 API 專案預算及配額。
+
+**範例成本（非部署模型身分，也非實際帳單）**：以官方 [GPT-4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini) 公布的示例價格 US$0.40/百萬輸入 token、US$1.60/百萬輸出 token 計（該模型已標示 deprecated；不因此變更實際設定）。
+- 公式：輸入 token ÷ 1,000,000 × 輸入單價 + 輸出 token ÷ 1,000,000 × 輸出單價。實際選用模型依 [OpenAI 官方定價](https://developers.openai.com/api/docs/pricing) 帶入，另外加 hosted web search 與 Google Places 的實際收費。
+- 教師情境 #1 固定驗收：輸入 2,978、輸出 191 → US$0.0011912 + US$0.0003056 = 約 US$0.00150。
+- 教師情境 #2 固定驗收：輸入 8,492、輸出 404 → US$0.0033968 + US$0.0006464 = 約 US$0.00404。
+- 兩次為固定合成模式，沒有 web search 或 Google 額外查詢。即時模式須另按網路搜尋實際動作數及 Maps SKU/欄位核算，不將示例價格當實際帳單。
 
 ## 目前驗證
-本機 AppTest 初始畫面通過，實際 API 呼叫 0 次；尚未部署及驗收 Agent。
+本機以 `python -B -m unittest discover -q` 進行離線回歸，教師凍結版 142/142 通過；另有當日已部署版真實模型的合成資料驗收，兩種證據分列，不將離線替身冒稱真實 API。
 
 ## 雲端基礎版
-https://shixin-plan-b-agent.streamlit.app/ 已於 2026-12-29 建置，公開及可搜尋；Python 3.14.11、套件安裝成功。尚未執行真實 API；管理者需在 Secrets 設定 OPENAI_API_KEY、OPENAI_MODEL、SMOKE_TEST_TOKEN。測試碼不公開，授權後可持續使用；測完移除測試金鑰。
+https://shixin-plan-b-agent.streamlit.app/ 已於 2026-12-29 建置，公開及可搜尋；Python 3.14.11、套件安裝成功。已執行真實 OpenAI API 的固定資料測試；管理者需在 Secrets 設定 OPENAI_API_KEY、OPENAI_MODEL、SMOKE_TEST_TOKEN。測試碼不公開，授權後可持續使用；測完移除測試金鑰。
+
+## 歷史開發與驗收紀錄（以下依當時版本記載，非目前狀態）
 
 ## 資料工具開發（2026-12-29）
 
