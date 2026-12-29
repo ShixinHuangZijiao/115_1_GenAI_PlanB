@@ -151,7 +151,9 @@ def display_plan(answer,request,compact=False):
                 if gap>=0:st.markdown(ui.move_gap(gap,request["transport"]),unsafe_allow_html=True)
             except (ValueError,TypeError):pass
         with st.container(border=True):
-            st.markdown(ui.stop_head(j+1,name,p.get("category",""),addr,i["start"],i["end"],i["estimated_cost_per_person"],compact),unsafe_allow_html=True)
+            from meal_style import meal_label
+            st.markdown(ui.stop_head(j+1,name,p.get("category",""),addr,i["start"],i["end"],i["estimated_cost_per_person"],compact,browse_assumption=p.get("browse_assumption",False),meal_label=meal_label(i["start"],i["end"]) if p.get("category")=="餐飲" else None),unsafe_allow_html=True)
+            if p.get("browse_assumption"):st.caption("僅逛街／閱讀、不購物或使用付費設施；NT$ 0 是本次支出假設，入場費與低消仍待確認。")
             if google_row(p):
                 st.markdown('<span translate="no" style="font:14px Roboto,Arial,sans-serif;color:inherit">Google Maps</span>',unsafe_allow_html=True)
                 st.caption(p.get("price_basis","")+"；"+p.get("opening_hours",""))
@@ -230,6 +232,7 @@ if "active_answer" in st.session_state:
     meal=sum(i["estimated_cost_per_person"] or 0 for i in meal_items)
     meal_wait=any(i["estimated_cost_per_person"] is None for i in meal_items)
     leisure_wait=any(i["estimated_cost_per_person"] is None for i in leisure_items)
+    browse_estimated=any(evidence.get(i["place_id"],{}).get("browse_assumption") for i in leisure_items)
     leisure=sum(i["estimated_cost_per_person"] or 0 for i in leisure_items)
     parking_fee=(result.get("parking") or {}).get("estimated_total_fee")
     park=parking_fee or 0
@@ -242,8 +245,9 @@ if "active_answer" in st.session_state:
     with st.container(key="trip_metrics"):
         cols=st.columns(3)
         cols[0].metric("每人餐費",("待確認" if meal_wait else f"NT$ {meal}") if meal_count else ("尚未安排" if expected_meal else "不適用"))
-        cols[1].metric("每人休閒費",("待確認" if leisure_wait else f"NT$ {leisure}") if leisure_count else ("尚未安排" if expected_leisure else "不適用"))
+        cols[1].metric("每人休閒費",("待確認" if leisure_wait else (f"預估 NT$ {leisure}" if browse_estimated else f"NT$ {leisure}")) if leisure_count else ("尚未安排" if expected_leisure else "不適用"))
         cols[2].metric("全團預估總費用",(f"已知 NT$ {(meal+leisure)*current_req['people']+park}" if cost_incomplete else f"NT$ {(meal+leisure)*current_req['people']+park}") if any_cost_known else "尚未估算")
+    if browse_estimated:st.caption("休閒費及全團預估包含不購物之條件式估計，不是免費入場保證；選購商品、付費設施、入場費與低消另計。")
     if cost_incomplete:st.caption("已知費用只包含目前可估算項目，未確認費用不視為零。若只有停車已查到，總額僅包含停車。")
     st.markdown("#### 行程時間軸")
     addresses=[evidence.get(i["place_id"],{}).get("address") for i in result["itinerary"]]
@@ -383,7 +387,7 @@ if "active_answer" in st.session_state:
             with st.expander("其他可考慮的休閒地點（時段相符，門票另計）",expanded=True):
                 for n,p in enumerate(alternatives):
                     price=p.get("price_max")
-                    st.write(p["name"],p.get("address",""),"費用待確認（不是免費）" if price is None else f"每人預估費用 NT$ {price}")
+                    st.write(p["name"],p.get("address",""),"不購物估計 NT$ 0（入場待核對）" if p.get("browse_assumption") else ("費用待確認（不是免費）" if price is None else f"每人預估費用 NT$ {price}"))
                     st.caption(("Google Maps｜" if google_row(p) else "")+p.get("opening_hours","")+"；若為戶外仍需核對天氣與實際停留時段。")
                     if ui.public_link(p.get("source_url")):st.link_button("查看地點 ↗",p["source_url"],key=f"leisure_alternative_{version}_{n}")
     if (result["status"]!="planned" or active.get("google_evidence")) and evidence:

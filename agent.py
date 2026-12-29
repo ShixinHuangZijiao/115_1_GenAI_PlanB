@@ -222,6 +222,7 @@ def verify(plan, req, evidence, weather, previous):
         if p["price_max"] is None and not (p.get("source_kind")=="live_web" and p["category"]!="餐飲"):
             issues.append(p["name"]+"：價格未知");continue
         if p["price_max"] is None:issues.append(p["name"]+"：暫定休閒地點，費用待確認")
+        if p.get("browse_assumption"):issues.append(p["name"]+"：僅逛街不購物、未使用付費設施的預算估計；入場費與低消尚未證實。")
         if p["category"]=="戶外休閒":
             safe=not (req["event"]=="下雨" or req.get("rain_active",False)) and weather_covers(weather,req["date"],s,e)
             if not safe:issues.append(p["name"]+"：下雨或預報無法涵蓋戶外時段");continue
@@ -265,7 +266,7 @@ def verify(plan, req, evidence, weather, previous):
     for c in plan["changes"]:
         if isinstance(c,dict) and c.get("old_id") in prior_ids and c.get("old_id") not in current_ids and c.get("new_id") in current_ids and c["old_id"]!=c["new_id"] and isinstance(c.get("reason"),str):changes.append(c)
     if weather and weather.get("status")=="ok":sources.update(weather["source_ids"])
-    critical=any(p["estimated_cost_per_person"] is None for p in accepted) or len(accepted)!=len(plan["itinerary"]) or (meal_required and not meal_ok) or (leisure_required and not leisure_ok) or (req["transport"]=="汽車" and park is None)
+    critical=any(p["estimated_cost_per_person"] is None or evidence.get(p["place_id"],{}).get("browse_assumption") for p in accepted) or len(accepted)!=len(plan["itinerary"]) or (meal_required and not meal_ok) or (leisure_required and not leisure_ok) or (req["transport"]=="汽車" and park is None)
     day_missing,day_gaps=day_plan.coverage(req,accepted,evidence)
     if day_missing:issues.append("未完成時段："+ "、".join(day_missing));critical=True
     if day_gaps:issues.append("尚未合理安排的時間區間："+ "、".join(a+"–"+b for a,b in day_gaps));critical=True
@@ -469,7 +470,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         else:outcome="ready"
         plan["outcome"]=outcome
         if any(is_google_id(x["place_id"]) for x in rows):
-            plan["unknowns"].append("Google Maps 消費區間是估計，非菜單／門票承諾；即使按區間上限規劃，仍須現場核對。")
+            plan["unknowns"].append("Google Maps 消費區間是估計，非菜單／門票承諾；餐費按區間上限規劃，零購物的公共區瀏覽則為條件式估算，所有費用仍須現場核對。")
             plan["google_used"]=True
         if dataset=="live" and req:
             elapsed=day_plan.elapsed_window(req,started_at)

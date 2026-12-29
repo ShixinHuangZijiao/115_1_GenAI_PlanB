@@ -126,7 +126,7 @@ def mall_rows(text,req,stamp):
     if max(start,req["start_time"])>=min(end,req["end_time"]):return []
     name="台北地下街";address=addr[1]
     if name in req.get("exclude_names",[]) or address in req.get("exclude_names",[]) or identity(name,address) in req["exclude_ids"]:return []
-    return [{"id":identity(name,address),"district":req["district"],"name":name,"address":address,"category":"室內休閒","indoor":True,"price_min":0,"price_max":0,"admission_free":False,"leisure_subtypes":["商圈百貨與書店"],"price_basis":"市府資料為地下商場；僅安排步行逛街、不購物或使用付費設施的預算估計 0 元。特定活動、購物另計。","source_url":MALL,"hours_source_url":MALL,"price_source_url":MALL,"source_ids":[identity(name,address)],"source_kind":"live_web","retrieval_method":"official_http","checked_at":stamp,"schedule_date":req["date"],"schedule_windows":[[start,end,end]],"opening_hours":hours[1],"availability":"unknown"}]
+    return [{"id":identity(name,address),"district":req["district"],"name":name,"address":address,"category":"室內休閒","indoor":True,"price_min":0,"price_max":0,"admission_free":False,"browse_assumption":True,"leisure_subtypes":["商圈百貨與書店"],"price_basis":"市府資料為地下商場；僅安排步行逛街、不購物或使用付費設施的預算估計 0 元。特定活動、購物另計。","source_url":MALL,"hours_source_url":MALL,"price_source_url":MALL,"source_ids":[identity(name,address)],"source_kind":"live_web","retrieval_method":"official_http","checked_at":stamp,"schedule_date":req["date"],"schedule_windows":[[start,end,end]],"opening_hours":hours[1],"availability":"unknown"}]
 
 def discover_official(req,category):
     stamp=datetime.now(TAIPEI).isoformat(timespec="seconds")

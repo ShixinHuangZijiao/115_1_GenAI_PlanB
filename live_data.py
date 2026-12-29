@@ -145,7 +145,7 @@ def parse_results(raw,sources,req,stamp,diag=None):
                 if cat not in ("餐飲","室內休閒","戶外休閒"):count("分類不符");continue
                 price=amt(r.get("price")) if pu in sources and common["price_basis"] else None
                 if cat=="餐飲":price=meal_price(price,common["price_basis"])
-                from leisure import web_subtypes
+                from leisure import web_subtypes,browse_estimate
                 type_ev=txt(r.get("type_evidence")) if match_source(r.get("type_source_url"),sources) else ""
                 subtype_tags=web_subtypes(name,type_ev)
                 from meal_style import web_styles
@@ -156,7 +156,8 @@ def parse_results(raw,sources,req,stamp,diag=None):
                 elif cat=="餐飲" and price>req["budget_per_person"]:count("超預算")
                 if not windows:count("營業時段證據不足")
                 # A known price must represent a specific meal/ticket, not a guessed price class.
-                places.append({**common,"category":cat,"indoor":r.get("indoor") is True and cat!="戶外休閒","price_min":price,"price_max":price,"leisure_subtypes":subtype_tags,"meal_styles":meal_tags,"admission_free":free,"admission_paid":paid})
+                row={**common,"category":cat,"indoor":r.get("indoor") is True and cat!="戶外休閒","price_min":price,"price_max":price,"leisure_subtypes":subtype_tags,"meal_styles":meal_tags,"admission_free":free,"admission_paid":paid}
+                places.append(browse_estimate(row,"商圈百貨與書店" in subtype_tags))
             elif req["transport"]=="汽車":
                 hourly=amt(r.get("hourly"),500) if pu in sources and common["price_basis"] else None
                 unit=r.get("unit_minutes")
@@ -220,7 +221,7 @@ def fetch_public_web(client,model,req,previous_names=(),category="餐飲"):
     if req.get("exclude_names"):query["exclude_places"]=req["exclude_names"]
     schema_places='{"places":[{"name":"","address":"","category":"餐飲","indoor":true,"date":"YYYY-MM-DD","source_url":"","hours_source_url":"","hours_evidence":"","windows":[{"start":"18:00","end":"21:00","last_entry":"20:00"}],"price_source_url":"","price":null,"price_evidence":"","type_source_url":"","type_evidence":""}],"parking":[]}'
     schema_park='{"places":[],"parking":[{"name":"","address":"","date":"YYYY-MM-DD","source_url":"","hours_source_url":"","hours_evidence":"","windows":[{"start":"00:00","end":"24:00","last_entry":"24:00"}],"price_source_url":"","hourly":null,"unit_minutes":null,"uniform_rate":false,"price_evidence":""}]}'
-    scope={"餐飲":"只查實際餐廳！不要搜尋景點或停車場。至少找 4 家符合每人預算的不同平價餐廳，優先有公開完整主餐價格與官方分店營業時間的連鎖或獨立餐廳（牛肉麵、丼飯、拉麵、咖哩、平價火鍋等），避免高價餐酒館及無菜單餐廳。針對每家查一份適用指定時段的完整主餐（並明確列出名稱與單價）、必要服務費、營業時段。絕不能用低消、平均消費、下午茶、飲料、沙拉或加購組合替代主餐價格；不確定就 null。即使價格不明仍回傳地點名稱及地址、可核對來源。category 一律餐飲。","休閒":"只查休閒景點，不要查餐廳或停車。優先查詢指定結束時間之前仍營業的具體室內景點、展覽、書店、遊樂場、電影場所、商場；地下街僅為備援，搜尋具體機構的官方營業時間；晚間行程不要回傳下午休館的博物館。若商場/書店一般公共區免門票，需查公開入場證據，不包含購物或付費設施。若費用來源不足但時間明確，仍列候選並標註價格未知。如需求與天氣允許也可回傳戶外。category 填室內休閒或戶外休閒。提供門票或明確免費證據。","停車":"只查汽車停車場的官方費率與營運時段，勿查餐廳或景點。費率若非整段一致不可聲稱 uniform_rate；未明示計費單位填 null。"}[category]
+    scope={"餐飲":"只查實際餐廳！不要搜尋景點或停車場。至少找 4 家符合每人預算的不同平價餐廳，優先有公開完整主餐價格與官方分店營業時間的連鎖或獨立餐廳（牛肉麵、丼飯、拉麵、咖哩、平價火鍋等），避免高價餐酒館及無菜單餐廳。針對每家查一份適用指定時段的完整主餐（並明確列出名稱與單價）、必要服務費、營業時段。絕不能用低消、平均消費、下午茶、飲料、沙拉或加購組合替代主餐價格；不確定就 null。即使價格不明仍回傳地點名稱及地址、可核對來源。category 一律餐飲。","休閒":"只查休閒景點，不要查餐廳或停車。優先查詢指定結束時間之前仍營業的具體室內景點、展覽、書店、遊樂場、電影場所、商場；地下街僅為備援，搜尋具體機構的官方營業時間；晚間行程不要回傳下午休館的博物館。若商場/書店一般公共區免門票，需查公開入場證據，不包含購物或付費設施。沒有明確門票資料時，查證其商場／書店身份，系統可另作不購物的條件式預算估算；請勿把商品售價當門票，也不要猜免費。若費用來源不足但時間明確，仍列候選並標註價格未知。如需求與天氣允許也可回傳戶外。category 填室內休閒或戶外休閒。提供門票或明確免費證據。","停車":"只查汽車停車場的官方費率與營運時段，勿查餐廳或景點。費率若非整段一致不可聲稱 uniform_rate；未明示計費單位填 null。"}[category]
     if targets and category=="休閒":scope=scope.replace("優先查詢指定結束時間之前仍營業的","分別查白天與晚間時段的").replace("晚間行程不要回傳下午休館的博物館。","白天可安排下午休館的博物館，晚間安排仍營業的不同景點。")
     if category=="餐飲":scope+=" 若有 meal_preferences 須分午餐/晚餐找到指定菜系，通用適用未指定餐別。type_evidence 與 type_source_url 填具體菜系/菜單來源；不得用不相符料理。"
     if category=="休閒":scope+=" 如有指定活動類型，不得改成其他類型。type_evidence 填來源實際可核對的活動類型原文、type_source_url 填該來源；不確定留空。免費需明示免門票，付費需明示票價/活動費，未知不能宣稱免費。指定休閒預算獨立於餐費。"

@@ -70,15 +70,17 @@ def status_card(status, count, missing):
     detail=f"{count} 個行程地點" if count else "尚未安排地點"
     return f'<div class="pb-status {cls}" role="status"><span class="pb-status-dot"></span><div><strong>{e(title)}</strong><small>{e(msg)} · {e(detail)}</small></div></div>'
 
-def stop_head(index, name, category, address, start, end, cost, compact=False):
+def stop_head(index, name, category, address, start, end, cost, compact=False, browse_assumption=False,meal_label=None):
     icons={"餐飲":"🍴","室內休閒":"◆","戶外休閒":"✦"}
     cls={"餐飲":"food","室內休閒":"inside","戶外休閒":"outside"}.get(category,"other")
     cost_display=f"NT$ {e(cost)}" if cost is not None else "待確認"
-    cost_desc="每人預估" if cost is not None else "不代表免費"
-    return f"""<article class="pb-stop {'pb-stop-compact' if compact else ''} {cls}"><div class="pb-stop-time"><span class="pb-stop-index">{index:02d}</span><span class="pb-time-range">{e(start)}<small>– {e(end)}</small></span></div><div class="pb-stop-info"><div class="pb-category">{e(icons.get(category,'•'))} {e(category or "行程")}</div><h3>{e(name)}</h3><p>{e(address or "地址待確認")}</p></div><div class="pb-stop-price"><span>{cost_display}</span><small>{cost_desc}</small></div></article>"""
+    cost_desc="不購物估計；入場待核對" if browse_assumption else ("每人預估" if cost is not None else "不代表免費")
+    label=meal_label if meal_label in ("午餐","晚餐") else category
+    return f"""<article class="pb-stop {'pb-stop-compact' if compact else ''} {cls}"><div class="pb-stop-time"><span class="pb-stop-index">{index:02d}</span><span class="pb-time-range">{e(start)}<small>– {e(end)}</small></span></div><div class="pb-stop-info"><div class="pb-category">{e(icons.get(category,'•'))} {e(label or "行程")}</div><h3>{e(name)}</h3><p>{e(address or "地址待確認")}</p></div><div class="pb-stop-price"><span>{cost_display}</span><small>{cost_desc}</small></div></article>"""
 
 def move_gap(gap, transport):
-    return f'<div class="pb-leg"><span class="pb-leg-icon">↘</span><span>{e(transport)}・預留 {e(gap)} 分鐘行程間隔</span><small>實際路況請開啟地圖</small></div>'
+    if gap>=60:return f'<div class="pb-leg"><span class="pb-leg-icon">◷</span><span>尚未安排／自由時間 {e(gap)} 分鐘</span><small>含休息及可能移動，並非交通耗時</small></div>'
+    return f'<div class="pb-leg"><span class="pb-leg-icon">↘</span><span>預留 {e(gap)} 分鐘移動與休息</span><small>{e(transport)}實際路程未估算，請開啟地圖</small></div>'
 
 def diff_cards(items):
     icons={"移除":"−","調整時間":"↔","保留":"＝","新增":"＋","停車變更":"P"}

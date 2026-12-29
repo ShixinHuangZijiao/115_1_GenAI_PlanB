@@ -7,7 +7,7 @@ from urllib.parse import urlencode,quote
 import httpx
 from tools import TAIPEI
 from live_data import address_district, NEW_TAIPEI, time_fits
-from leisure import google_subtypes,keywords
+from leisure import google_subtypes,keywords,browse_estimate,BROWSE_TYPES
 from meal_style import google_styles,keywords as cuisine_keywords
 
 ENDPOINT="https://places.googleapis.com/v1/places:searchText"
@@ -107,7 +107,8 @@ def normalize(p,req,scope,category,now=None):
         if not(any("restaurant" in t for t in types) or types.intersection({"cafe","meal_takeaway","diner","food_court"})):return None
         cat="餐飲";indoor=True
     else:
-        if types.intersection(INDOOR):cat="室內休閒";indoor=True
+        if primary=="market" and not re.search(r"地下街|商場|購物中心|百貨|室內",name):cat="戶外休閒";indoor=False
+        elif types.intersection(INDOOR):cat="室內休閒";indoor=True
         elif types.intersection(OUTDOOR):cat="戶外休閒";indoor=False
         elif subtype_tags and "戶外公園景點" not in subtype_tags:cat="室內休閒";indoor=True
         else:return None
@@ -124,10 +125,13 @@ def normalize(p,req,scope,category,now=None):
     for x in p.get("attributions",[]) or []:
         if isinstance(x,dict) and isinstance(x.get("provider"),str):
             attrib.append(x["provider"][:100])
-    return {"id":pid,"district":district,"name":name[:150],"address":address[:200],"category":cat,"indoor":indoor,"price_min":lo,"price_max":hi,
+    row={"id":pid,"district":district,"name":name[:150],"address":address[:200],"category":cat,"indoor":indoor,"price_min":lo,"price_max":hi,
             "price_basis":basis,"source_url":url,"hours_source_url":url,"price_source_url":url if hi is not None else None,"source_ids":[pid],"source_kind":"live_web",
             "retrieval_method":"google_places","checked_at":now.isoformat(timespec="seconds"),"schedule_date":req["date"],"schedule_windows":windows,"opening_hours":hours,
             "availability":"unknown","google_place_id":raw_id,"meal_styles":google_styles(types,name) if cat=="餐飲" else [],"leisure_subtypes":subtype_tags if cat!="餐飲" else [],"admission_free":False,"admission_paid":bool(cat!="餐飲" and lo is not None and lo>0),"estimated_google_price":hi is not None,"regular_hours_only":regular,"google_attributions":attrib}
+    # Only clearly identified retail/public reading places are estimated as non-purchase browsing.
+    browse=primary in BROWSE_TYPES or (not primary and bool(types.intersection(BROWSE_TYPES)) and not bool(types.intersection(OUTDOOR|{"movie_theater","museum","amusement_center","art_gallery","bowling_alley"}))) or primary=="market" and bool(re.search(r"地下街|商場|購物中心|百貨|商圈|夜市|市集|市場",name))
+    return browse_estimate(row,browse,google=True)
 
 def query_text(req,scope,category,variant=False):
     # No free-form user text, previous venue names or credentials is sent to Google.
