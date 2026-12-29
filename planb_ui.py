@@ -65,7 +65,7 @@ def trip_header(req, version, dataset_label):
     return f"""<div class="pb-trip-hero"><div class="pb-trip-header"><span class="pb-trip-label">TODAY'S JOURNEY　/　版本 {e(version)}</span><span class="pb-mode-pill">{e(dataset_label)}</span></div><div class="pb-trip-main"><h2>探索 {e(req["district"])}</h2><div class="pb-trip-clock">{e(req["start_time"])} <span>→</span> {e(req["end_time"])}</div></div><div class="pb-trip-meta"><span>{e(req["date"])}</span><span>・{e(req['people'])} 人</span><span>・{e(req['transport'])}</span><span>・{e(req['plan_type'])}</span></div></div>"""
 
 def status_card(status, count, missing):
-    colors={"planned":("ready","已產生可核對方案","行程已建立"),"partial":("partial","部分安排尚待確認","可先查看已找到的行程"),"insufficient":("empty","目前資料不足","可調整時間或預算，再搜尋一次")}
+    colors={"ready":("ready","已產生可核對方案","行程資料已核對；現場狀況另確認"),"conditional":("partial","有條件完成","部分費用、跨區交通或其他條件待確認"),"no_match":("empty","此次搜尋未找到符合條件的方案","不代表所有店家都不符合；可調整條件或範圍"),"search_error":("empty","查詢服務未完成","請稍後再查；不代表沒有符合地點"),"invalid_request":("empty","請調整行程條件","輸入不符合規劃範圍"),"planned":("ready","已產生可核對方案","行程已建立"),"partial":("partial","部分安排尚待確認","可先查看已找到的行程"),"insufficient":("empty","目前資料不足","可調整時間或預算，再搜尋一次")}
     cls,title,msg=colors.get(status,colors["insufficient"])
     detail=f"{count} 個行程地點" if count else "尚未安排地點"
     return f'<div class="pb-status {cls}" role="status"><span class="pb-status-dot"></span><div><strong>{e(title)}</strong><small>{e(msg)} · {e(detail)}</small></div></div>'

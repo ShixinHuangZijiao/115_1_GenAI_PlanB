@@ -27,6 +27,76 @@ class TestLive(unittest.TestCase):
         # Never perform a live network lookup in unit tests.
         self.official=patch("official_live.discover_official",return_value={"status":"not_applicable","places":[],"sources":{},"retrieved_at":"stamp"})
         self.official.start();self.addCleanup(self.official.stop)
+    def test_verified_status_not_model_opinion(self):
+        rid=identity(venue()["name"],venue()["address"])
+        model=final([item(rid,260)])
+        raw=json.loads(model.output_text);raw["status"]="partial";model.output_text=json.dumps(raw)
+        f=Fake([search_response([venue()]),places(),model])
+        a=run_agent(f,"mock",request(adaptive_search=True),dataset="live",round_budget=14)
+        self.assertEqual(a["result"]["status"],"planned")
+        self.assertEqual(a["result"]["outcome"],"ready")
+        self.assertEqual(a["result"]["missing_components"],[])
+    def test_targeted_retry_recovers_missing_price(self):
+        first=venue(price=None,price_evidence="",price_source_url=None)
+        rid=identity(first["name"],first["address"])
+        f=Fake([search_response([first]),search_response([venue()]),places(),final([item(rid,260)])])
+        a=run_agent(f,"mock",request(adaptive_search=True,allow_nearby=False),dataset="live",round_budget=14)
+        self.assertEqual(a["result"]["outcome"],"ready")
+        self.assertEqual(a["result"]["itinerary"][0]["estimated_cost_per_person"],260)
+        self.assertTrue(any(t["arguments"].get("stage")=="targeted_retry" for t in a["trace"]))
+        self.assertIn("補查目標",f.requests[1]["input"])
+    def test_nearby_fallback_requires_opt_in_and_labels_actual_district(self):
+        outside=venue(name="鄰區測試餐廳",address="新北市新店區測試路2號")
+        rid=identity(outside["name"],outside["address"])
+        f=Fake([search_response([]),search_response([]),search_response([outside]),places(),final([item(rid,260)])])
+        a=run_agent(f,"mock",request(adaptive_search=True,allow_nearby=True),dataset="live",round_budget=14)
+        self.assertEqual(a["result"]["outcome"],"conditional")
+        self.assertEqual(a["result"]["cross_districts"],["新店區"])
+        self.assertEqual(a["result"]["itinerary"][0]["place_id"],rid)
+        self.assertTrue(any(t["arguments"].get("stage")=="nearby_fallback" for t in a["trace"]))
+        strict=Fake([search_response([]),search_response([outside])])
+        a=run_agent(strict,"mock",request(adaptive_search=True,allow_nearby=False),dataset="live",round_budget=14)
+        self.assertEqual(a["result"]["outcome"],"no_match")
+        self.assertFalse(a["result"]["itinerary"])
+        self.assertEqual(len(strict.requests),2)
+    def test_nearby_disallowed_district_and_bad_city_rejected(self):
+        q=request(adaptive_search=True,allow_nearby=True)
+        rows,_=parse_results({"places":[venue(address="台北市新店區測試路2號"),venue(address="台北市北投區測試路4號")]},SOURCES,q|{"search_districts":["新店區","大安區"]},"stamp")
+        self.assertEqual(rows,[])
+    def test_source_failure_distinct_from_no_match(self):
+        broken=search_response([],sources={})
+        f=Fake([broken,broken])
+        a=run_agent(f,"mock",request(adaptive_search=True,allow_nearby=False),dataset="live",round_budget=14)
+        self.assertEqual(a["result"]["outcome"],"search_error")
+        f=Fake([search_response([]),search_response([])])
+        a=run_agent(f,"mock",request(adaptive_search=True,allow_nearby=False),dataset="live",round_budget=14)
+        self.assertEqual(a["result"]["outcome"],"no_match")
+    def test_model_stops_before_required_tool_backend_recovers(self):
+        rid=identity(venue()["name"],venue()["address"])
+        f=Fake([search_response([venue()]),final([]),final([])])
+        a=run_agent(f,"mock",request(adaptive_search=True),dataset="live",round_budget=14)
+        self.assertEqual(a["result"]["outcome"],"ready")
+        self.assertEqual(a["result"]["itinerary"][0]["place_id"],rid)
+        self.assertTrue(any(t.get("origin")=="adaptive_backend_recovery" for t in a["trace"]))
+    def test_cross_district_parking_must_match_destination(self):
+        from agent import verify
+        q=request(transport="汽車",adaptive_search=True,allow_nearby=True)|{"plan_type":"餐飲"}
+        outside=venue(name="鄰區測試餐廳",address="新北市新店區測試路2號")
+        rows,_=parse_results({"places":[outside]},SOURCES,q|{"search_districts":["新店區"]},"stamp")
+        _,parks=parse_results({"parking":[parking()]},SOURCES,q,"stamp")
+        p=rows[0];k=parks[0];raw=json.loads(final([item(p["id"],260)],dict(parking_id=k["id"],estimated_total_fee=60,source_ids=k["source_ids"])).output_text)
+        result=verify(raw,q,{p["id"]:p,k["id"]:k},None,None)
+        self.assertIsNone(result["parking"])
+        self.assertEqual(result["status"],"partial")
+    def test_nearby_cannot_bypass_meal_budget(self):
+        outside=venue(name="超預算餐廳",price=500,price_evidence="正式主餐500元",address="新北市新店區測試路2號")
+        f=Fake([search_response([]),search_response([]),search_response([outside]),places(),final([])])
+        a=run_agent(f,"mock",request(adaptive_search=True,allow_nearby=True),dataset="live",round_budget=14)
+        self.assertFalse(a["result"]["itinerary"])
+        self.assertEqual(a["result"]["outcome"],"no_match")
+    def test_explicit_no_cross_overrides_checkbox(self):
+        from agent import validate_request
+        self.assertFalse(validate_request(request(adaptive_search=True,allow_nearby=True,notes="不要跨區"),"live")["allow_nearby"])
     def test_direct_live_recovery(self):
         rid=identity(venue()["name"],venue()["address"])
         official,_=parse_results({"places":[venue()]},SOURCES,request(),"stamp")
