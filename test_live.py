@@ -70,6 +70,24 @@ class TestLive(unittest.TestCase):
         self.assertIn("只負責「餐飲」",f.requests[0]["input"])
         self.assertIn("只負責「休閒」",f.requests[1]["input"])
         self.assertEqual([x["arguments"]["category"] for x in a["trace"][:2]],["餐飲","休閒"])
+    def test_lower_bound_is_not_meal(self):
+        from live_data import meal_price
+        self.assertIsNone(meal_price(300,"下午茶低消 NT$300+10%；未見晚餐單點完整價格"))
+        self.assertIsNone(meal_price(150,"D餐150元：飲料、濃湯、沙拉、麵包；完整晚餐單品價格未完整展開"))
+        self.assertEqual(meal_price(320,"牛肉麵320元+10%服務費"),352)
+        self.assertEqual(meal_price(352,"牛肉麵320元+10%服務費，總計352元"),352)
+    def test_closed_date_rejected(self):
+        rows,_=parse_results({"places":[venue(hours_evidence="當日為週二，非該景點例示開放日，故不建議直接前往")]},SOURCES,request(),"stamp")
+        self.assertFalse(rows[0]["schedule_windows"])
+    def test_unknown_leisure_cost_is_conditional_not_free(self):
+        leisure=venue(name="測試室內景點",address="臺北市文山區測試路9號",category="室內休閒",price=None,price_source_url=None,price_evidence="")
+        rid=identity(venue()["name"],venue()["address"])
+        lid=identity(leisure["name"],leisure["address"])
+        f=Fake([search_response([venue()]),search_response([leisure]),places(),places("室內休閒"),final([item(rid,260),item(lid,0,"19:15","20:00")])])
+        a=run_agent(f,"mock",request(plan_type="餐飲與休閒"),dataset="live",round_budget=8)
+        self.assertEqual(a["result"]["status"],"partial")
+        self.assertEqual(len(a["result"]["itinerary"]),2)
+        self.assertIsNone(a["result"]["itinerary"][1]["estimated_cost_per_person"])
     def test_web_candidate_rejection_exposed(self):
         f=Fake([search_response([venue(source_url="https://example.org/missing")])])
         a=run_agent(f,"mock",request(),dataset="live",round_budget=8)

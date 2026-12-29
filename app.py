@@ -132,7 +132,7 @@ def display_plan(answer,request,compact=False):
         with st.container(border=True):
             st.markdown(f"**{i['start']} → {i['end']}　{name}**")
             st.caption(p.get("category","")+"　"+addr)
-            st.write(f"每人預估 NT$ {i['estimated_cost_per_person']}")
+            st.write(f"每人預估 NT$ {i['estimated_cost_per_person']}" if i["estimated_cost_per_person"] is not None else "暫定地點：費用待確認（不代表免費）")
             if not compact:
                 if p.get("price_basis"):st.caption("價格依據："+p["price_basis"])
                 st.caption(f"營業依據：{p.get('opening_hours') or '未知'}｜查詢：{p.get('checked_at','未知')}")
@@ -222,12 +222,13 @@ if "active_answer" in st.session_state:
     evidence=answer_evidence(active)
     display_plan(active,st.session_state.active_request)
     meal=sum(i["estimated_cost_per_person"] for i in result["itinerary"] if evidence.get(i["place_id"],{}).get("category")=="餐飲")
-    leisure=sum(i["estimated_cost_per_person"] for i in result["itinerary"] if evidence.get(i["place_id"],{}).get("category")!="餐飲")
+    leisure_wait=any(i["estimated_cost_per_person"] is None for i in result["itinerary"])
+    leisure=sum(i["estimated_cost_per_person"] or 0 for i in result["itinerary"] if evidence.get(i["place_id"],{}).get("category")!="餐飲")
     park=(result.get("parking") or {}).get("estimated_total_fee",0)
     cols=st.columns(3)
     cols[0].metric("每人餐費",f"NT$ {meal}" if result["itinerary"] else "尚未估算")
-    cols[1].metric("每人休閒費",f"NT$ {leisure}" if result["itinerary"] else "尚未估算")
-    cols[2].metric("全團預估總費用",f"NT$ {(meal+leisure)*st.session_state.active_request['people']+park}" if result["itinerary"] else "尚未估算")
+    cols[1].metric("每人休閒費",("待確認" if leisure_wait else f"NT$ {leisure}") if result["itinerary"] else "尚未估算")
+    cols[2].metric("全團預估總費用",(f"已知 NT$ {(meal+leisure)*st.session_state.active_request['people']+park}" if leisure_wait else f"NT$ {(meal+leisure)*st.session_state.active_request['people']+park}") if result["itinerary"] else "尚未估算")
     for u in result["unknowns"]:st.write("• "+u)
     if "previous_answer" in st.session_state:
         st.subheader("行程變更前後對照")
@@ -249,7 +250,7 @@ if "active_answer" in st.session_state:
             for p in evidence.values():
                 st.write(p["name"],p.get("price_max",p.get("estimated_total_fee")),"元")
                 if p.get("source_url"):st.link_button("候選資料來源："+p["id"],p["source_url"])
-    unknown_candidates=[p for t in active["trace"] for p in t.get("results",{}).get("unknown_candidates",[])]
+    unknown_candidates=list({p["id"]:p for t in active["trace"] for p in t.get("results",{}).get("unknown_candidates",[])}.values())
     if unknown_candidates:
         with st.expander("找到但尚未能排入的真實候選（價格或時段未知）"):
             for p in unknown_candidates:
