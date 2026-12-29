@@ -340,11 +340,16 @@ def repair_live_plan(verified, req, evidence, weather, previous):
     return verified,None
 
 
-def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5,web_model=None,previous_names=(),progress=None):
+def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5,web_model=None,previous_names=(),progress=None,google_places_key=None):
     trace=[]; calls=Counter(); seen=set(); evidence={}; weather=None; rounds=0
     tokens={"input":0,"output":0}
     candidate_plan=None; forced=None; web_actions=0; live=None; live_notes=[]; req=None
     started_at=datetime.now(TAIPEI)
+    from google_places import is_google_id, google_row, model_previous, MAX_GOOGLE_CALLS
+    google_pool={}
+    google_calls=0
+    # Raw Google values remain local to this request and are never model context.
+    model_req={}
     def done(plan):
         if dataset=="live" and live is not None and req and req.get("adaptive_search"):
             from live_data import search_live_places,candidate_fits
@@ -367,10 +372,20 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 calls["search_parking"]+=1
                 trace.append({"name":"search_parking","arguments":args,"status":"ok","results":res,"origin":"adaptive_backend_recovery"})
                 evidence.update({p["id"]:p for p in res["results"]})
+        if dataset=="live" and req and google_pool:
+            from live_data import time_fits
+            # Google rows enter the verifier here, only after model use ends.
+            def venue_key(p):
+                def norm(v):return re.sub(r"[^\w]","",str(v).lower().replace("臺","台").replace("台灣",""))
+                return norm(p.get("name","")),re.sub(r"^\d{3,5}","",norm(p.get("address","")))
+            independent={venue_key(p) for p in evidence.values() if p.get("category")}
+            evidence.update({k:p for k,p in google_pool.items() if venue_key(p) not in independent and time_fits(p,req) and k not in req["exclude_ids"] and (p.get("price_max") is not None or p["category"]!="餐飲")})
         if dataset=="live" and evidence and req:
             prior_reason=plan.get("stop_reason","")
             plan,repair=day_plan.build(req,evidence,weather,plan,previous) if day_plan.slots(req) else repair_live_plan(plan,req,evidence,weather,previous)
             if repair:
+                if google_pool:
+                    repair={"name":repair["name"],"status":repair["status"],"arguments":{"google_content":"不匯出"},"results":{"status":"ok","itinerary_count":len(plan["itinerary"]),"note":"程式本機排程；Google Maps 內容未傳給模型或匯出"}}
                 trace.append(repair)
                 if any(w in prior_reason for w in ("API","模型","工具","JSON")):plan["unknowns"].append("原規劃未完成，已依可核對候選重建："+prior_reason)
         if dataset=="live" and live_notes:
@@ -391,7 +406,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         plan["required_time_slots"]=[s[0] for s in day_plan.slots(req)] if req else []
         plan["unplanned_gaps"]=[{"start":a,"end":b} for a,b in day_gaps]
         if day_missing or day_gaps:plan["status"]="partial" if rows else "insufficient"
-        attempts=[t for t in trace if t["name"] in ("live_web_search","direct_official_lookup")]
+        attempts=[t for t in trace if t["name"] in ("live_web_search","direct_official_lookup","google_places_search")]
         failed=[t for t in attempts if t["status"]=="unavailable"]
         healthy=[t for t in attempts if t["status"] in ("ok","insufficient")]
         if not req:outcome="invalid_request"
@@ -400,9 +415,12 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             elif dataset=="live" and not healthy:outcome="search_error"
             else:outcome="no_match"
         elif required:outcome="partial"
-        elif cross or any(x.get("estimated_cost_per_person") is None for x in rows) or plan.get("model_unresolved") or plan["status"]!="planned":outcome="conditional"
+        elif cross or any(is_google_id(x["place_id"]) for x in rows) or any(x.get("estimated_cost_per_person") is None for x in rows) or plan.get("model_unresolved") or plan["status"]!="planned":outcome="conditional"
         else:outcome="ready"
         plan["outcome"]=outcome
+        if any(is_google_id(x["place_id"]) for x in rows):
+            plan["unknowns"].append("Google Maps 消費區間是估計，非菜單／門票承諾；即使按區間上限規劃，仍須現場核對。")
+            plan["google_used"]=True
         if dataset=="live" and req:
             elapsed=day_plan.elapsed_window(req,started_at)
             if elapsed:plan["elapsed_window"]=elapsed
@@ -410,9 +428,13 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         plan["cross_districts"]=list(dict.fromkeys(p["district"] for p in cross))
         if plan.get("model_unresolved"):plan["unknowns"].extend("AI 提醒（尚未核實）："+x for x in plan["model_unresolved"])
         if failed:plan["unknowns"].append("部分即時來源查詢失敗；未找到不代表所有店家都不符合。")
-        return {"result":plan,"trace":trace,"model_calls":rounds,"tool_calls":sum(calls.values()),"tokens":tokens,"dataset":dataset,"web_actions":web_actions}
+        return {"result":plan,"trace":trace,"model_calls":rounds,"tool_calls":sum(calls.values()),"tokens":tokens,"dataset":dataset,"web_actions":web_actions,"google_calls":google_calls,"google_evidence":list(google_pool.values())}
     try: req=validate_request(request,dataset)
     except (ValueError,TypeError,KeyError) as ex:return done(empty("輸入超出範圍或格式錯誤："+str(ex)))
+    model_req={**req,"exclude_ids":[i for i in req["exclude_ids"] if not is_google_id(i)]}
+    if previous and (previous.get("google_used") or any(is_google_id(x.get("place_id")) for x in previous.get("itinerary",[]))):
+        previous_names=()
+        model_req.pop("exclude_names",None)
     if dataset not in ("real","demo","live") or type(round_budget) is not int or round_budget<1:return done(empty("模型額度不足或資料集無效"))
     if dataset=="live":
         from live_data import fetch_public_web, live_weather, search_live_places, search_categories, candidate_fits
@@ -423,10 +445,13 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         from live_data import NEARBY_DISTRICTS
         def eligible_rows(category):
             if category=="停車":return live["parking"]
-            return [p for p in live["places"] if ((p["category"]=="餐飲")== (category=="餐飲")) and candidate_fits(p,req)]
+            return [p for p in [*live["places"],*google_pool.values()] if ((p["category"]=="餐飲")== (category=="餐飲")) and candidate_fits(p,req)]
         def enough(category):
             candidates=eligible_rows(category)
-            return day_plan.candidate_count(req,category,candidates) if category!="停車" and day_plan.slots(req) else bool(candidates)
+            if category=="停車":return bool(candidates)
+            if day_plan.slots(req):
+                return day_plan.candidate_count(req,category,candidates,distinct=bool(google_places_key))
+            return bool(candidates)
         def merge(kind,rows):
             for p in rows:
                 old=next((x for x in live[kind] if x["id"]==p["id"]),None)
@@ -442,11 +467,24 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                         for k in ("schedule_windows","schedule_date","opening_hours","hours_source_url"):combined[k]=old.get(k)
                     live[kind]=[combined if x["id"]==p["id"] else x for x in live[kind]]
                 else:live[kind].append(p)
+        def google_lookup(category,scope,stage="primary",variant=False):
+            nonlocal google_calls
+            if not google_places_key or category=="停車" or google_calls>=MAX_GOOGLE_CALLS:return
+            from google_places import search_places
+            if progress:progress("Google Places 查詢"+category+"："+"、".join(scope)+"…")
+            found=search_places(google_places_key,req,scope,category,variant)
+            google_calls+=found["calls"]
+            google_pool.update({p["id"]:p for p in found["rows"]})
+            # Aggregate status only in the trace and model context, not Google content.
+            count=len(found["rows"])
+            note=category+" Google Places "+stage+"："+str(count)+" 筆；細節僅於畫面顯示，不傳模型。"
+            live_notes.append(note)
+            trace.append({"name":"google_places_search","arguments":{"category":category,"scope":list(scope),"stage":stage},"status":found["status"],"results":{"candidate_count":count,"http_status":found.get("http_status"),"note":note}})
         def web_lookup(category,scope,stage="primary",focus=None):
             nonlocal rounds,web_actions
             if progress:progress("正在搜尋"+category+"："+ "、".join(scope)+"…")
             rounds+=1
-            lookup={**req,"search_districts":scope}
+            lookup={**model_req,"search_districts":scope}
             if focus:lookup["retry_focus"]=focus
             args={"district":req["district"],"date":req["date"],"category":category,"search_districts":list(scope),"stage":stage}
             try:
@@ -465,11 +503,15 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 live_notes.append(note)
                 trace.append({"name":"live_web_search","arguments":args,"status":"unavailable","results":{"status":"unavailable","note":note}})
         for category in categories:
-            web_lookup(category,(req["district"],))
+            google_lookup(category,(req["district"],))
+            if google_places_key and category!="停車" and not enough(category):
+                google_lookup(category,(req["district"],),"varied_retry",True)
+            if not google_places_key or category=="停車" or not enough(category):
+                web_lookup(category,(req["district"],))
             if category in ("餐飲","休閒"):
                 verified=eligible_rows(category)
                 official_previous=any(any(tag in name for tag in ("吉野家","錢都","六宴食堂","台北地下街")) for name in previous_names)
-                if len(verified)<(2 if category=="餐飲" else 1) or not enough(category) or official_previous:
+                if (not google_places_key and (len(verified)<(2 if category=="餐飲" else 1) or official_previous)) or not enough(category):
                     from official_live import discover_official
                     if progress:progress(category+"資料不足，正在補查官方網站…")
                     try:direct=discover_official(req,category)
@@ -502,9 +544,11 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                         elif not enough(category):scope=nearby
                         else:scope=()
                     else:scope=nearby if not enough(category) else ()
-                    if scope:web_lookup(category,scope,"nearby_fallback",["維持原預算及日期時段；只查列出的鄰區，回傳實際地址"])
-        if not live["places"] and not live["parking"]:
-            plan=empty("即時網路搜尋沒有取得可用地點；不代表所有店家都不符合。")
+                    if scope:
+                        google_lookup(category,scope,"nearby_fallback",True)
+                        if category=="停車" or not enough(category):web_lookup(category,scope,"nearby_fallback",["維持原預算及日期時段；只查列出的鄰區，回傳實際地址"])
+        if not live["places"] and not live["parking"] and not google_pool:
+            plan=empty("即時資料來源沒有取得可用地點；不代表所有店家都不符合。")
             plan["unknowns"].extend(live_notes)
             return done(plan)
     def missing():
@@ -523,7 +567,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             if p["itinerary"]:
                 p["status"]="partial";p["unknowns"].append(reason);p["stop_reason"]=reason;return done(p)
         return done(empty(reason))
-    messages=[{"role":"user","content":json.dumps({"request":req,"previous":previous,"dataset":dataset,"live_search_summary":live_notes,"required_time_slots":[{"name":s[0],"category":s[1],"window":[day_plan.hh(s[2]),day_plan.hh(s[3])]} for s in day_plan.slots(req)]},ensure_ascii=False)}]
+    messages=[{"role":"user","content":json.dumps({"request":model_req,"previous":model_previous(previous),"dataset":dataset,"live_search_summary":live_notes,"required_time_slots":[{"name":s[0],"category":s[1],"window":[day_plan.hh(s[2]),day_plan.hh(s[3])]} for s in day_plan.slots(req)]},ensure_ascii=False)}]
     if progress:progress("正在安排時間軸，核對費用與營業時間…")
     agent_budget=min(MAX_ROUNDS,round_budget-rounds)
     for i in range(agent_budget):
@@ -531,7 +575,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         final_only=remaining==1 or sum(calls.values())>=MAX_CALLS
         required=missing()
         try:
-            kwargs=dict(model=model,instructions=INSTRUCTIONS,input=list(messages),store=False,max_output_tokens=2200 if day_plan.slots(req) else 1200,
+            kwargs=dict(model=model,instructions=INSTRUCTIONS+(" Google Places 候選僅由本機程式排程，模型不會收到相關地點資料；完成工具選擇後，若未提供可引用 ID 可輸出空行程，交由本機驗證。" if google_pool else ""),input=list(messages),store=False,max_output_tokens=2200 if day_plan.slots(req) else 1200,
                         text={"format":{"type":"json_schema","name":"plan_b","strict":True,"schema":SCHEMA}})
             # Allow the model to pick first; enforce missing required lookups before deadline.
             if not final_only:
@@ -606,7 +650,10 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             if name=="get_weather":weather=result
             for p in result.get("results",[]):evidence[p["id"]]=p
             messages.extend(output)
-            messages.append({"type":"function_call_output","call_id":_attr(c,"call_id"),"output":json.dumps(result,ensure_ascii=False)})
+            model_result=result
+            if name=="search_places" and google_pool:
+                model_result={**result,"private_google_candidate_count":sum(p.get("category")==actual["category"] for p in google_pool.values()),"note":"Google Maps 地點資料僅供本機程式排程；此處只提供數量與非 Google 工具結果。"}
+            messages.append({"type":"function_call_output","call_id":_attr(c,"call_id"),"output":json.dumps(model_result,ensure_ascii=False)})
         except Exception:
             return safe_partial("API 或工具執行失敗，未自動重試")
     return safe_partial("達模型呼叫上限")

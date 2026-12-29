@@ -2,6 +2,8 @@
 from datetime import datetime
 from tools import TAIPEI, _minutes
 import math
+import re
+import unicodedata
 
 def hh(n):
     return f"{n//60:02d}:{n%60:02d}"
@@ -73,7 +75,14 @@ def coverage(req,rows,evidence):
         if end-cursor>60:gaps.append((hh(cursor),hh(end)))
     return missing,gaps
 
-def candidate_count(req, category, candidates):
+def brand_key(p):
+    name=unicodedata.normalize("NFKC",str(p.get("name",""))).strip().lower()
+    for brand in ("吉野家","錢都","六宴食堂","摩斯漢堡","麥當勞","肯德基","星巴克","三商巧福","八方雲集","萊爾富","全家","7-eleven","すき家","sukiya","一風堂","九湯屋","麵屋武藏","藏壽司","壽司郎","爭鮮","定食8","築間","石二鍋","全聯"):
+        if brand in name:return brand
+    # Common branch suffix after delimiter; avoid merging unrelated shops on the same street.
+    return re.split(r"[｜|（(]",name,maxsplit=1)[0].strip() or p.get("id","")
+
+def candidate_count(req, category, candidates, distinct=False):
     """Enough distinct candidates, matching meal periods and total cost."""
     targets=[s for s in slots(req) if s[1]==category]
     if len(targets)<=1:return bool(candidates)
@@ -88,14 +97,14 @@ def candidate_count(req, category, candidates):
                 if min(hi,b)-max(lo,a)>=(45 if cat=="餐飲" else 30) and max(lo,a)<=c:
                     pool.append(p);break
         eligible.append(pool)
-    def traverse(i,used,cost):
+    def traverse(i,used,cost,brands):
         if i==len(eligible):return True
         for p in eligible[i]:
-            if p["id"] in used:continue
+            if p["id"] in used or (distinct and category=="餐飲" and brand_key(p) in brands):continue
             c=cost+(p["price_max"] if category=="餐飲" else 0)
-            if c<=req["budget_per_person"] and traverse(i+1,used|{p["id"]},c):return True
+            if c<=req["budget_per_person"] and traverse(i+1,used|{p["id"]},c,brands|{brand_key(p)}):return True
         return False
-    return traverse(0,set(),0)
+    return traverse(0,set(),0,set())
 
 def build(req,evidence,weather,verified,previous):
     """Bounded beam search over verified candidates only, no artificial venues."""
@@ -134,12 +143,13 @@ def build(req,evidence,weather,verified,previous):
                 pid=row["place_id"]
                 buffer=0 if not chosen else (30 if evidence[chosen[-1]["place_id"]].get("district")!=evidence[pid].get("district") else 15)
                 if pid in used or a<last+buffer or meal+(price if cat=="餐飲" else 0)>req["budget_per_person"]:continue
-                nxt.append((chosen+[row],meal+(price if cat=="餐飲" else 0),score+q,max(gap,a-last)))
+                repeat=80 if cat=="餐飲" and any(evidence[r["place_id"]].get("category")=="餐飲" and brand_key(evidence[r["place_id"]])==brand_key(evidence[pid]) for r in chosen) else 0
+                nxt.append((chosen+[row],meal+(price if cat=="餐飲" else 0),score+q-repeat,max(gap,a-last)))
         # Favor valid slot count first, then avoid long gaps and maximize verified quality.
         states=sorted(nxt,key=lambda v:(-len(v[0]),max(0,v[3]-90),max(0,end-_minutes(v[0][-1]["end"])-60) if v[0] and slot_index==len(targets)-1 and req["plan_type"]!="餐飲" else 0,-v[2],v[1]))[:160]
     def rank(v):
         miss,gaps=coverage(req,v["itinerary"],evidence)
-        return (-len(miss),-len(gaps),-sum(_minutes(b)-_minutes(a) for a,b in gaps),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),len(v["itinerary"]))
+        return (-len(miss),-len(gaps),-sum(_minutes(b)-_minutes(a) for a,b in gaps),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),len({brand_key(evidence[r["place_id"]]) for r in v["itinerary"] if evidence[r["place_id"]].get("category")=="餐飲"}),len(v["itinerary"]))
     best=verified
     for rows,_,_,_ in states[:160]:
         park=verified.get("parking")

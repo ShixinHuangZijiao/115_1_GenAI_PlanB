@@ -98,7 +98,7 @@
 ## 7 成本上限
 
 - 每個初始或重規劃任務最多 5 次 Responses、4 次工具呼叫；工具使用本機公開資料快照，沒有額外外部付費查詢；不使用 Embedding。
-- 取消網站累計 session 與重排次數限制；僅授權使用者可操作。每次任務最多 14 次模型請求（原區、定向補查、鄰區搜尋最多 9 次，Agent 最多 5 次）。模型輸出最多 1,200 tokens／次、限制查詢筆數與輸入長度。
+- 每個網站 session 預設最多 20 次規劃與重排（SESSION_PLAN_LIMIT 可調整）；僅授權使用者可操作。每次任務最多 14 次模型請求（原區、定向補查、鄰區搜尋最多 9 次，Agent 最多 5 次）。模型輸出最多 1,200 tokens／次、限制查詢筆數與輸入長度。
 - 取消網站程序累計 200 次測試限制，保留用量紀錄；OpenAI 專案設定可用的用量警示／限制，並定期核對用量，不把警示當作強制扣款上限。費用依實際選用模型當時官網價格，在 README 記錄輸入／輸出 token 與估算；預估值不冒充實際費用。報告後移除 Cloud 金鑰或下架。
 
 ## 8 給 AI 的規則
@@ -121,6 +121,8 @@
 
 | 2026-12-29 | 資料層實作：公開來源快照、獨立 Demo 資料、三個查詢工具 | CWA 授權及餐飲資料缺漏，採具來源標註的替代資料；範圍不變，尚未接上 Agent |
 
+| 2026-12-29 | Google Places (New) 選用結構化候選、保守價格及營業時間；Google 資料不傳模型且僅限當次畫面；新增每連線預設20次規劃、Google 最多6次/規劃 | 原即時網路缺價、同品牌備援偏重；降低不必要模型搜尋、保護資料授權及費用 |
+
 參考教師：[期末專題說明書](https://github.com/shuochenghu/115_1_GenAI-App-Development-Student/blob/main/week14/final_project/期末專題說明書.md)、[第14週 Agent 基礎 App](https://github.com/shuochenghu/115_1_GenAI-App-Development-Student/tree/main/week14/week14_agent_lite)、[教師 SPEC 範例](https://github.com/shuochenghu/115_1_GenAI-App-Development-Student/blob/main/week14/final_project/example_dorm/SPEC.md)。
 
 
@@ -131,3 +133,7 @@
 
 ### 全天行程補充驗收
 即時模式 11:00–21:00、餐飲與休閒、先午餐後休閒再晚餐：在候選證據充足且不超過全天餐費上限時，至少核對午餐、兩個不同休閒時段、晚餐；不重複地點，不以一餐抵銷兩餐。資料不足或有中間超過 120 分鐘或開頭／結尾超過 60 分鐘空白時顯示部分完成和具體缺少時段。短時段維持原有需求檢核。
+
+### Google Places 數據與驗收補充
+可選 `GOOGLE_PLACES_API_KEY`，使用 Text Search (New)；資料來源為 Google Maps（官方政策 https://developers.google.com/maps/documentation/places/web-service/policies）。先原區再不同候選補查，鄰區須同意；未設定、請求失敗、證據不足則回原網路／官方備援。欄位：實際地址、日期營業時段、一般週營業時段、營業狀態、TWD 消費區間、價格等級與地圖連結。價格等級不轉金額，只有下限不視為符合預算；價格區間上限估算，Google 結果有條件完成。不可宣稱即時空位或精確交通。最多6次 Google 查詢/規劃，原模型上限14不變；每連線預設20次規劃（含重排），正式營運另須提供者配額。Google 原始地點資料不給 OpenAI、不寫入永久儲存、不下載；Google Maps 來源與連結在畫面明示，重排重新查詢。Google 結果由本機程式排序與選擇；Agent 工具選擇不變，僅回傳 Google 候選數量，不生成或重寫 Google Maps 地點內容。
+驗收：以模擬資料 11:00–21:00 兩餐兩景點，應在預算內優先兩個不同品牌；Google 失敗 fallback；價格等級不造價；特殊日期休館不覆寫常態時段；金鑰/Google 地點內容不可出現在模型輸入/匯出；限制與來源清楚；真實 Google API 尚待授權金鑰測試。
