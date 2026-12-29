@@ -237,11 +237,81 @@ def verify(plan, req, evidence, weather, previous):
     return {"status":status,"itinerary":accepted,"parking":park,"changes":changes,"unknowns":list(dict.fromkeys(issues)),"source_ids":sorted(sources),"stop_reason":"已達可驗證方案" if status=="planned" else "資料不足或檢核未通過"}
 
 
-def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5,web_model=None,previous_names=()):
+def repair_live_plan(verified, req, evidence, weather, previous):
+    """Deterministically fill missing required slots from THIS run's tool results only.
+    Model still chooses tools; never invent a venue, price, time window or source."""
+    categories=[]
+    if req["plan_type"] in ("餐飲","餐飲與休閒"):categories.append("餐飲")
+    if req["plan_type"] in ("休閒","餐飲與休閒"):categories.append("休閒")
+    if re.search(r"先.{0,15}(景點|休閒|逛|玩).{0,12}(再|然後).{0,10}(吃|餐)",req.get("notes","")):categories.reverse()
+    old={x["place_id"]:x for x in verified.get("itinerary",[])}
+    prior={x["place_id"]:x for x in (previous or {}).get("itinerary",[])}
+    unmet=[category for category in categories if not any((evidence.get(x["place_id"],{}).get("category")=="餐飲")== (category=="餐飲") for x in verified["itinerary"])]
+    needs_parking=req["transport"]=="汽車" and not verified.get("parking")
+    if not unmet and not needs_parking:return verified,None
+    start,end=_minutes(req["start_time"]),_minutes(req["end_time"])
+    def hh(x):return f"{x//60:02d}:{x%60:02d}"
+    def options(category):
+        out=[]
+        for p in evidence.values():
+            cat=p.get("category")
+            if not cat or p["id"] in req["exclude_ids"] or (cat=="餐飲")!=(category=="餐飲"):continue
+            if category=="休閒" and ("室內" in req.get("notes","") or req["event"]=="下雨") and cat=="戶外休閒":continue
+            price=p.get("price_max")
+            if price is not None and price>req["budget_per_person"]:continue
+            if category=="餐飲" and price is None:continue
+            a=old.get(p["id"]) or prior.get(p["id"])
+            spans=[]
+            if a:spans.append((_minutes(a["start"]),_minutes(a["end"])))
+            for length in ((60,45) if category=="餐飲" else (60,45,30)):
+                spans.extend((x,x+length) for x in range(start,end-length+1,15))
+            for x,y in dict.fromkeys(spans):
+                if x<start or y>end or not normal_open(p,req["date"],hh(x),hh(y)):continue
+                if datetime.fromisoformat(req["date"]+"T"+hh(x)).replace(tzinfo=TAIPEI)<datetime.now(TAIPEI)-timedelta(minutes=2):continue
+                if cat=="戶外休閒" and (req["event"]=="下雨" or not weather_covers(weather,req["date"],hh(x),hh(y))):continue
+                row={"place_id":p["id"],"start":hh(x),"end":hh(y),"estimated_cost_per_person":price,"source_ids":p["source_ids"]}
+                # Prefer preserved exact slots, then existing venues, confirmed cost, official direct evidence and natural length.
+                quality=(150 if p["id"] in old and old[p["id"]]["start"]==row["start"] and old[p["id"]]["end"]==row["end"] else 0)+(100 if p["id"] in prior and prior[p["id"]]["start"]==row["start"] and prior[p["id"]]["end"]==row["end"] else 0)+(35 if p["id"] in old or p["id"] in prior else 0)+(25 if price is not None else 0)+(5 if p.get("retrieval_method")=="official_http" else 0)+(min(60,y-x)/60)
+                out.append((x,y,row,quality))
+        return sorted(out,key=lambda q:(-q[3],q[0]))[:100]
+    pools=[options(category) for category in categories]
+    possibilities=[([],0)]
+    for pool in pools:
+        extended=[]
+        for chosen,score in possibilities:
+            extended.append((chosen,score))
+            for x,y,row,q in pool:
+                if chosen and x-_minutes(chosen[-1]["end"])<15:continue
+                extended.append((chosen+[row],score+q))
+        possibilities=sorted(extended,key=lambda x:(-len(x[0]),-x[1],x[0][0]["start"] if x[0] else "99:99"))[:150]
+    def ranking(v):
+        rows=v.get("itinerary",[])
+        covered=sum(any((evidence.get(x["place_id"],{}).get("category")=="餐飲")== (c=="餐飲") for x in rows) for c in categories)
+        return (covered,sum(x.get("estimated_cost_per_person") is not None for x in rows),bool(v.get("parking")),len(rows))
+    # Keep any current verified plan unless repaired output strictly improves required coverage.
+    parked=verified.get("parking")
+    if needs_parking:
+        ps=[p for p in evidence.values() if "estimated_total_fee" in p and p["estimated_total_fee"]<=req["parking_budget"]]
+        if ps:
+            p=min(ps,key=lambda p:p["estimated_total_fee"])
+            parked={"parking_id":p["id"],"estimated_total_fee":p["estimated_total_fee"],"source_ids":p["source_ids"]}
+    for slots,_ in possibilities[:30]:
+        proposal={"status":"planned","itinerary":slots,"parking":parked,"changes":[],"unknowns":[],"source_ids":[],"stop_reason":"verified fallback"}
+        repaired=verify(proposal,req,evidence,weather,previous)
+        if ranking(repaired)>ranking(verified):
+            repaired["unknowns"].append("模型選擇未完整通過；程式使用同次查詢已核對候選補齊行程。")
+            return repaired,{"name":"verified_schedule_repair","arguments":{"missing":unmet,"parking":needs_parking},"status":"ok","results":{"status":"ok","itinerary":repaired["itinerary"],"note":"程式依來源、時段及預算補齊，不增加未查證地點。"}}
+    return verified,None
+
+
+def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5,web_model=None,previous_names=(),progress=None):
     trace=[]; calls=Counter(); seen=set(); evidence={}; weather=None; rounds=0
     tokens={"input":0,"output":0}
     candidate_plan=None; forced=None; web_actions=0; live=None; live_notes=[]
     def done(plan):
+        if dataset=="live" and evidence:
+            plan,repair=repair_live_plan(plan,req,evidence,weather,previous)
+            if repair:trace.append(repair)
         if dataset=="live" and live_notes:
             plan["unknowns"]=list(dict.fromkeys(plan.get("unknowns",[])+live_notes))
         return {"result":plan,"trace":trace,"model_calls":rounds,"tool_calls":sum(calls.values()),"tokens":tokens,"dataset":dataset,"web_actions":web_actions}
@@ -255,6 +325,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         if round_budget<minimum:return done(empty("剩餘額度不足以完成指定的即時搜尋與行程規劃"))
         live={"places":[],"parking":[]}
         for category in categories:
+            if progress:progress("正在搜尋"+category+"的即時網路資料…")
             rounds+=1
             try:
                 found=fetch_public_web(client,web_model or model,req,previous_names,category)
@@ -277,6 +348,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 verified=[p for p in live["places"] if ((p["category"]=="餐飲")== (category=="餐飲")) and p.get("price_max") is not None and p["price_max"]<=req["budget_per_person"] and p.get("schedule_windows")]
                 if len(verified)<(2 if category=="餐飲" else 1):
                     from official_live import discover_official
+                    if progress:progress(category+"資料不足，正在補查官方網站…")
                     direct=discover_official(req,category)
                     if direct["status"]!="not_applicable":
                         existing={p["id"]:p for p in live["places"]}
@@ -306,6 +378,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 p["status"]="partial";p["unknowns"].append(reason);p["stop_reason"]=reason;return done(p)
         return done(empty(reason))
     messages=[{"role":"user","content":json.dumps({"request":req,"previous":previous,"dataset":dataset,"live_search_summary":live_notes},ensure_ascii=False)}]
+    if progress:progress("正在安排時間軸，核對費用與營業時間…")
     agent_budget=min(MAX_ROUNDS,round_budget-rounds)
     for i in range(agent_budget):
         remaining=agent_budget-i

@@ -114,6 +114,22 @@ class TestLive(unittest.TestCase):
         self.assertEqual(a["result"]["status"],"partial")
         self.assertEqual(len(a["result"]["itinerary"]),2)
         self.assertIsNone(a["result"]["itinerary"][1]["estimated_cost_per_person"])
+    def test_repair_invalid_model_place_id_with_actual_tool_candidate(self):
+        leisure=venue(name="測試室內景點",address="臺北市文山區測試路9號",category="室內休閒",price=0)
+        rid=identity(venue()["name"],venue()["address"])
+        lid=identity(leisure["name"],leisure["address"])
+        f=Fake([search_response([venue()]),search_response([leisure]),places(),places("室內休閒"),final([item("bad-id",1),item(lid,0,"19:15","20:00")])])
+        a=run_agent(f,"mock",request(plan_type="餐飲與休閒"),dataset="live",round_budget=8)
+        self.assertEqual(a["result"]["status"],"planned")
+        self.assertEqual([i["place_id"] for i in a["result"]["itinerary"]],[rid,lid])
+        self.assertEqual(a["result"]["itinerary"][1]["start"],"19:15")
+        self.assertTrue(any(t["name"]=="verified_schedule_repair" for t in a["trace"]))
+    def test_repaired_plan_cannot_invent_or_reuse_excluded(self):
+        f=Fake([search_response([venue()]),places(),final([item("bad-id",1)])])
+        rid=identity(venue()["name"],venue()["address"])
+        a=run_agent(f,"mock",request(exclude_ids=[rid]),dataset="live",round_budget=8)
+        self.assertEqual(a["result"]["status"],"insufficient")
+        self.assertFalse(a["result"]["itinerary"])
     def test_web_candidate_rejection_exposed(self):
         f=Fake([search_response([venue(source_url="https://example.org/missing")])])
         a=run_agent(f,"mock",request(),dataset="live",round_budget=8)

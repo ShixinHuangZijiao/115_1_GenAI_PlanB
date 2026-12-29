@@ -31,7 +31,7 @@ class UITest(unittest.TestCase):
             a.text_input[0].set_value("fake-test-token").run()
             a.radio[0].set_value("demo").run()
             a.button[0].click().run()
-            a.selectbox[4].set_value("A").run()
+            a.selectbox(key="event_place").set_value("A").run()
             a.button[1].click().run()
             self.assertEqual(len(a.exception),0)
             self.assertEqual(a.session_state["active_answer"]["result"]["itinerary"][0]["place_id"],"B")
