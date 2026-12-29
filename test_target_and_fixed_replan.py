@@ -76,3 +76,47 @@ class FixedTimeTests(unittest.TestCase):
             widget(a.radio,"發生什麼變動？").set_value("下雨").run();widget(a.button,"更新我的行程").click().run();prior=a.session_state["active_answer"]["result"]["itinerary"]
             widget(a.radio,"發生什麼變動？").set_value("時間調整").run();widget(a.time_input,"新結束時間").set_value(time(20));widget(a.button,"更新我的行程").click().run()
         self.assertFalse(a.exception);r=a.session_state["active_answer"]["result"];self.assertEqual(r["itinerary"][0],prior[0]);self.assertEqual([(x["place_id"],x["start"],x["end"]) for x in r["itinerary"]],[('A','18:00','19:00'),('L2','19:15','20:00')]);self.assertTrue(any("縮短" in x for x in r["unknowns"]))
+
+    def test_exact_live_reproduction_30_minute_indoor_after_time_change(self):
+        # Deliberately model an incorrect outdoor request after the rain event. A valid
+        # search_places skill call may be corrected to the required indoor category.
+        original=[item("A",320,"18:00","19:15"),item("L1",0,"19:30","21:00")]
+        rain=[item("A",320,"18:00","19:15"),item("L2",0,"19:30","21:00")]
+        dinner_only=[item("A",320,"18:00","19:15")]
+        f=Fake([weather(),places(),places("戶外休閒",indoor=False),final(original),weather(),places(),places("室內休閒"),final(rain),places(),places("戶外休閒",indoor=False),final(dinner_only)])
+        with patch.dict(os.environ,ENV),patch.dict(sys.modules,{"openai":SimpleNamespace(OpenAI=lambda **kw:f)}):
+            a=init();a.radio[0].set_value("demo").run();widget(a.selectbox,"行程內容").set_value("餐飲與休閒");widget(a.text_area,"額外需求（選填）").set_value("希望先吃晚餐，再戶外散步；未下雨時安排戶外，下雨改室內。");widget(a.button,"開始規劃").click().run()
+            widget(a.radio,"發生什麼變動？").set_value("下雨").run();widget(a.button,"更新我的行程").click().run()
+            prior=a.session_state["active_answer"]["result"]["itinerary"];self.assertEqual(prior[1]["start"],"19:30")
+            widget(a.radio,"發生什麼變動？").set_value("時間調整").run();widget(a.time_input,"新結束時間").set_value(time(20));widget(a.button,"更新我的行程").click().run()
+        self.assertFalse(a.exception);active=a.session_state["active_answer"];r=active["result"]
+        self.assertEqual(r["itinerary"][0],prior[0]);self.assertEqual([(x["place_id"],x["start"],x["end"]) for x in r["itinerary"]],[('A','18:00','19:15'),('L2','19:30','20:00')])
+        self.assertTrue(any(t["name"]=="search_places" and t["arguments"]["category"]=="室內休閒" and t.get("model_arguments",{}).get("category")=="戶外休閒" for t in active["trace"]))
+        self.assertEqual(active["model_calls"],3);self.assertEqual(active["tool_calls"],2)
+    def test_repeat_meal_corrected_to_missing_leisure_for_exact_time_boundary(self):
+        from test_agent import req
+        q=req(plan_type="餐飲與休閒",event="時間調整",rain_active=True,end_time="20:00")
+        previous=empty("prior")|{"itinerary":[item("A",320,"18:00","19:15"),item("L2",0,"19:30","21:00")]}
+        f=Fake([places(),places(),final([item("A",320,"18:00","19:15")])])
+        r=run_agent(f,"mock",q,dataset="demo",previous=previous)
+        self.assertEqual([(x["place_id"],x["start"],x["end"]) for x in r["result"]["itinerary"]],[('A','18:00','19:15'),('L2','19:30','20:00')]);self.assertEqual(r["tool_calls"],2)
+        self.assertTrue(any(t["name"]=="search_places" and t["arguments"]["category"]=="室內休閒" and t.get("model_arguments",{}).get("category")=="餐飲" for t in r["trace"]))
+    def test_less_than_30_minute_indoor_cannot_be_forced(self):
+        from test_agent import req
+        q=req(plan_type="餐飲與休閒",event="時間調整",rain_active=True,end_time="19:59")
+        previous=empty("prior")|{"itinerary":[item("A",320,"18:00","19:15"),item("L2",0,"19:30","21:00")]}
+        f=Fake([places(),places("室內休閒"),final([item("A",320,"18:00","19:15"),item("L2",0,"19:30","19:59")])])
+        r=run_agent(f,"mock",q,dataset="demo",previous=previous)
+        self.assertEqual([x["place_id"] for x in r["result"]["itinerary"]],["A"]);self.assertIn("休閒",r["result"]["missing_components"])
+
+    def test_real_trace_shape_weather_round1_early_final_round2_meal_round3_repeat_round4(self):
+        from test_agent import req
+        q=req(plan_type="餐飲與休閒",event="時間調整",rain_active=True,end_time="20:00",notes="希望先吃晚餐，再戶外散步；未下雨時安排戶外，下雨改室內。")
+        previous=empty("prior")|{"itinerary":[item("A",320,"18:00","19:15"),item("L2",0,"19:30","21:00")]}
+        # f985518 real trace stopped on duplicate call 4; now the second legitimate
+        # place call resolves missing leisure and final response still fits max 5.
+        f=Fake([weather(),final([]),places(),places(),final([item("A",320,"18:00","19:15")])])
+        r=run_agent(f,"mock",q,dataset="demo",previous=previous)
+        self.assertEqual(r["model_calls"],5);self.assertEqual(r["tool_calls"],3);self.assertEqual(r["google_calls"],0)
+        self.assertEqual([(t["name"],t.get("agent_round"),t.get("arguments",{}).get("category")) for t in r["trace"][:3]],[('get_weather',1,None),('search_places',3,'餐飲'),('search_places',4,'室內休閒')])
+        self.assertTrue(r["trace"][0]["results"]["rain"]);self.assertEqual([(x["place_id"],x["start"],x["end"]) for x in r["result"]["itinerary"]],[('A','18:00','19:15'),('L2','19:30','20:00')]);self.assertEqual(r["result"]["missing_components"],[])

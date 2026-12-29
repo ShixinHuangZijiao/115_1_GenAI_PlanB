@@ -145,7 +145,7 @@ def normalize_time(value, day):
     _minutes(result)
     return result
 
-def canonical_args(name,args,req):
+def canonical_args(name,args,req,*,correct_fixed_time_rain=False):
     """Model decides tool/category; authoritative user request owns fixed scope."""
     if name not in FUNCTIONS or not isinstance(args,dict):raise ValueError("不允許工具")
     schema=next(t for t in TOOLS if t["name"]==name)["parameters"]
@@ -165,7 +165,9 @@ def canonical_args(name,args,req):
         a["budget_per_person"]=req["budget_per_person"]
         a["exclude_ids"]=list(req["exclude_ids"])
         if (req["event"]=="下雨" or req.get("rain_active",False)):
-            if a["category"]=="戶外休閒":raise ValueError("下雨事件禁止戶外")
+            if a["category"]=="戶外休閒":
+                if not correct_fixed_time_rain:raise ValueError("下雨事件禁止戶外")
+                a["category"]="室內休閒"
             a["indoor_only"]=True
     else:
         if a["date"]!=req["date"]:raise ValueError("天氣日期超出行程")
@@ -220,7 +222,7 @@ def verify(plan, req, evidence, weather, previous):
             if p.get("source_kind")=="live_web" and datetime.fromisoformat(req["date"]+"T"+s).replace(tzinfo=TAIPEI)<datetime.now(TAIPEI)-timedelta(minutes=2):raise ValueError("開始時段已過")
         except (ValueError,TypeError,KeyError):
             issues.append(p["name"]+"：時間格式錯誤或超出行程");continue
-        if req.get("adaptive_search") and _minutes(e)-_minutes(s)<(45 if p["category"]=="餐飲" else 30):
+        if (req.get("adaptive_search") or req.get("event")=="時間調整") and _minutes(e)-_minutes(s)<(45 if p["category"]=="餐飲" else 30):
             issues.append(p["name"]+"：停留時間不足");continue
         if p["category"]=="餐飲" and not day_plan.meal_in_required_window(req,s,e):
             issues.append(p["name"]+"：未落於指定餐別時段");continue
@@ -817,7 +819,8 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         final_only=remaining==1 or sum(calls.values())>=MAX_CALLS
         required=missing()
         try:
-            kwargs=dict(model=model,instructions=INSTRUCTIONS+(" Google Places 候選僅由本機程式排程，模型不會收到相關地點資料；完成工具選擇後，若未提供可引用 ID 可輸出空行程，交由本機驗證。" if dataset=="live" and google_places_key else ""),input=list(messages),store=False,max_output_tokens=2200 if day_plan.slots(req) else 1200,
+            time_adjust_note=(" 此次固定行程時間調整須保留已要求的餐飲和休閒類別，各呼叫 search_places 一次；有雨天事件時保留雨天限制；最後至少30分鐘休閒若時段與來源符合仍可保留或縮短，不必捨棄。" if dataset in ("demo","real") and req.get("event")=="時間調整" and previous and req.get("plan_type")=="餐飲與休閒" else "")
+            kwargs=dict(model=model,instructions=INSTRUCTIONS+time_adjust_note+(" Google Places 候選僅由本機程式排程，模型不會收到相關地點資料；完成工具選擇後，若未提供可引用 ID 可輸出空行程，交由本機驗證。" if dataset=="live" and google_places_key else ""),input=list(messages),store=False,max_output_tokens=2200 if day_plan.slots(req) else 1200,
                         text={"format":{"type":"json_schema","name":"plan_b","strict":True,"schema":SCHEMA}})
             # Allow the model to pick first; enforce missing required lookups before deadline.
             if not final_only:
@@ -855,7 +858,16 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             if name not in LIMITS or calls[name]>=LIMITS[name]:return safe_partial("未授權工具或超過單項上限")
             args=json.loads(_attr(c,"arguments",""))
             try:
-                actual=canonical_args(name,args,req)
+                fixed_time_scope=dataset in ("demo","real") and req.get("event")=="時間調整" and bool(previous) and req.get("plan_type")=="餐飲與休閒"
+                actual=canonical_args(name,args,req,correct_fixed_time_rain=fixed_time_scope)
+                if fixed_time_scope and name=="search_places":
+                    # A model-authorized place call may correct a repeated category to the
+                    # still-required category from the user's fixed plan. No extra tool calls.
+                    scanned={t.get("arguments",{}).get("category") for t in trace if t["name"]=="search_places" and t["status"]!="invalid"}
+                    if actual["category"]=="餐飲" and "餐飲" in scanned and not scanned.intersection({"室內休閒","戶外休閒"}):
+                        outdoor=day_plan.outdoor_requested(req) and not day_plan.indoor_required(req)
+                        actual.update(category="戶外休閒" if outdoor else "室內休閒",indoor_only=not outdoor)
+                    elif actual["category"]!="餐飲" and scanned.intersection({"室內休閒","戶外休閒"}) and "餐飲" not in scanned:actual.update(category="餐飲")
                 if dataset=="live" and name=="search_places":
                     scanned={t.get("arguments",{}).get("category") for t in trace if t["name"]=="search_places" and t["status"]!="invalid"}
                     if req["plan_type"]=="餐飲":actual.update(category="餐飲")
