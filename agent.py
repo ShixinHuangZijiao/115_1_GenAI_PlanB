@@ -6,7 +6,7 @@ import json
 import math
 import re
 from tools import (DISTRICTS, CATEGORIES, TAIPEI, get_weather, search_places,
-                   search_parking, _minutes, _number)
+                   search_parking, _minutes, _number, planning_date_bounds)
 
 MAX_ROUNDS=5
 MAX_API_CALLS=14
@@ -49,7 +49,8 @@ def validate_request(req,dataset):
     if req["district"] not in DISTRICTS: raise ValueError("超出支援區域")
     date=datetime.strptime(req["date"],"%Y-%m-%d").date()
     now=datetime(2026,12,29,tzinfo=TAIPEI) if dataset=="demo" else datetime.now(TAIPEI)
-    if not now.date()<=date<=now.date()+timedelta(days=2): raise ValueError("日期超出範圍")
+    first,last=planning_date_bounds(dataset,now)
+    if not first<=date<=last: raise ValueError(f"日期超出範圍（{first.isoformat()} 至 {last.isoformat()}）")
     if _minutes(req["start_time"])>=_minutes(req["end_time"]): raise ValueError("時間區間無效")
     if dataset=="live" and datetime.fromisoformat(req["date"]+"T"+req["end_time"]).replace(tzinfo=TAIPEI)<=now:raise ValueError("即時行程已結束，請改選未來時段")
     if type(req["people"]) is not int or not 1<=req["people"]<=6: raise ValueError("人數限1–6")

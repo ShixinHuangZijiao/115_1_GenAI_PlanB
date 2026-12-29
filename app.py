@@ -6,7 +6,7 @@ from pathlib import Path
 from datetime import datetime, date, time, timedelta
 from dotenv import load_dotenv
 import streamlit as st
-from tools import DISTRICTS, TAIPEI
+from tools import DISTRICTS, TAIPEI, planning_date_bounds, LIVE_FUTURE_DAYS
 from agent import run_agent, MAX_API_CALLS
 from urllib.parse import urlencode
 import planb_ui as ui
@@ -50,7 +50,7 @@ mode_labels={"live":"即時網路搜尋","real":"已查核公開資料快照","d
 with st.expander("資料來源模式｜預設即時網路",expanded=False):
     dataset=st.radio("資料模式",["live","real","demo"],format_func=lambda x:mode_labels[x],horizontal=True)
     st.caption("即時搜尋使用當下網路來源；公開資料快照只供備用，固定驗收模式為虛構資料。")
-now=date(2026,12,29) if dataset=="demo" else datetime.now(TAIPEI).date()
+now,last_day=planning_date_bounds(dataset)
 st.caption("主要規劃中正、文山、新店區，可選鄰區備援；即時查詢不代表店家空位或預約確認。資料依據於各行程卡片內查看。")
 if dataset=="real":st.warning("備用快照模式：資料非即時，營業資訊可能過期。")
 if dataset=="demo":st.info("固定驗收模式：商家為虛構，僅供測試。")
@@ -62,7 +62,8 @@ with st.container(key="plan_form_shell"):
         with st.form("initial",border=False):
             a,b,c=st.columns(3)
             district=a.selectbox("行政區",["文山區"] if dataset=="demo" else DISTRICTS)
-            day=b.date_input("日期",value=now,min_value=now,max_value=now+timedelta(days=2),key="date_"+dataset)
+            day=b.date_input("日期",value=now,min_value=now,max_value=last_day,key="date_"+dataset)
+            if dataset=="live":st.caption(f"可規劃今日起未來 {LIVE_FUTURE_DAYS} 天（含 {last_day.isoformat()}）；較遠日期的天氣與特殊營業時間仍需核對。")
             people=c.number_input("人數",min_value=1,max_value=6,value=2,step=1)
             a,b,c=st.columns(3)
             current=datetime.now(TAIPEI)

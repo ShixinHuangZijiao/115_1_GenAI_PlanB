@@ -2,13 +2,25 @@
 import json
 import math
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 TAIPEI = timezone(timedelta(hours=8))
 DISTRICTS = ("中正區", "文山區", "新店區")
 CATEGORIES = ("餐飲", "室內休閒", "戶外休閒")
 DATA = Path(__file__).resolve().parent / "data"
+LIVE_FUTURE_DAYS = 7
+FIXED_FUTURE_DAYS = 2
+
+def planning_date_bounds(dataset, now=None):
+    """One date window for the UI and backend; Taiwan calendar, never UTC dates."""
+    if dataset == "demo":today=date(2026, 12, 29)
+    else:
+        now=now or datetime.now(TAIPEI)
+        if now.tzinfo is None:raise ValueError("now must have timezone")
+        today=now.astimezone(TAIPEI).date()
+    return today,today+timedelta(days=LIVE_FUTURE_DAYS if dataset=="live" else FIXED_FUTURE_DAYS)
+
 
 def _load(name, dataset):
     if dataset not in ("real", "demo"):
@@ -79,7 +91,7 @@ def get_weather(district, date, time, *, dataset="real", now=None):
     if now.tzinfo is None:
         raise ValueError("now must have timezone")
     now = now.astimezone(TAIPEI)
-    if target.date() < now.date() or target.date() > now.date() + timedelta(days=2):
+    if target.date() < now.date() or target.date() > now.date() + timedelta(days=FIXED_FUTURE_DAYS):
         raise ValueError("日期超出今天至後兩天")
     for w in _load("weather", dataset):
         if w["district"] != district:

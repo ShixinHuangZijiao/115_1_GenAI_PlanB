@@ -281,10 +281,14 @@ def live_weather(district,date,time,now=None):
     lat,lon=DISTRICT_COORDS[district]
     target=datetime.fromisoformat(date+"T"+time).replace(tzinfo=TAIPEI)
     base={"status":"unknown","dataset":"live","district":district,"date":date,"time":time,"rain":None,"precipitation_probability":None,"source_url":"https://open-meteo.com/en/docs","source_ids":["OM-LIVE-"+district],"retrieved_at":now.isoformat(timespec="seconds"),"note":"未取得有效預報；不推測戶外活動安全。"}
-    if target<now:return base
+    from tools import planning_date_bounds
+    first,last=planning_date_bounds("live",now)
+    if target<now or not first<=target.date()<=last:return base
+    # Include the following midnight because the provider timestamps probability for the preceding hour.
+    forecast_days=max(4,(target.date()-first).days+2)
     try:
         with httpx.Client(timeout=8.0,follow_redirects=False) as c:
-            r=c.get("https://api.open-meteo.com/v1/forecast",params={"latitude":lat,"longitude":lon,"hourly":"precipitation_probability,weather_code","timezone":"Asia/Taipei","forecast_days":4})
+            r=c.get("https://api.open-meteo.com/v1/forecast",params={"latitude":lat,"longitude":lon,"hourly":"precipitation_probability,weather_code","timezone":"Asia/Taipei","forecast_days":forecast_days})
             r.raise_for_status()
             h=r.json()["hourly"]
         intervals=[]
