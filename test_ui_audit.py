@@ -37,7 +37,7 @@ class UIAudit(unittest.TestCase):
         widget(a.text_input,"想更換哪一餐？").set_value("我午餐想吃韓式料理");widget(a.button,"只更新這一餐").click().run(timeout=20)
         self.assertFalse(a.exception);new=a.session_state["active_answer"]["result"]["itinerary"]
         self.assertEqual(len(new),4);self.assertNotEqual(new[0]["place_id"],old[0]["place_id"]);self.assertEqual(new[1:],old[1:]);self.assertEqual(a.session_state["active_request"]["meal_preferences"]["午餐"],["韓式料理"])
-        self.assertTrue(any("其他 3 個停留點" in x.value for x in a.success));self.assertEqual(google.call_count,6)
+        self.assertTrue(any("其他 3 個停留點" in x.value for x in a.success));self.assertEqual(google.call_count,4)
         self.assertEqual(a.session_state["plan_requests"],old_count+1)
  def test_invalid_initial_time_and_quota_do_not_call_model(self):
     fake=Fake([])

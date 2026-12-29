@@ -390,7 +390,7 @@ def targeted_meal_repair(req,evidence,weather,previous,target_id,verified,target
     return None
 
 
-def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5,web_model=None,previous_names=(),progress=None,google_places_key=None,fresh_avoid_ids=(),refresh_google_ids=(),target_meal_id=None,target_avoid_brand=None):
+def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5,web_model=None,previous_names=(),progress=None,google_places_key=None,fresh_avoid_ids=(),refresh_google_ids=(),target_meal_id=None,target_avoid_brand=None,prior_independent=()):
     trace=[]; calls=Counter(); seen=set(); evidence={}; weather=None; rounds=0
     tokens={"input":0,"output":0}; agent_rounds=0; web_rounds=0; retrieved=set()
     candidate_plan=None; forced=None; web_actions=0; live=None; live_notes=[]; req=None
@@ -425,7 +425,12 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         if target_meal_id and req and previous:
             targeted=targeted_meal_repair(req,evidence,weather,previous,target_meal_id,plan,target_avoid_brand)
             if targeted is not None:plan=targeted;plan["targeted_replan_ok"]=True
-            else:plan["targeted_replan_ok"]=False;plan["unknowns"].append("未能在原時段核對替代餐廳及所有保留地點；保留原計畫，不自動改掉其他行程。")
+            else:
+                plan["targeted_replan_ok"]=False
+                from leisure import fits as leisure_fits
+                from meal_style import fits as cuisine_fits
+                plan["targeted_unverified_prior"]=[x["place_id"] for x in previous.get("itinerary",[]) if x["place_id"]!=target_meal_id and (x["place_id"] not in evidence or not normal_open(evidence[x["place_id"]],req["date"],x["start"],x["end"]) or not leisure_fits(evidence[x["place_id"]],req) or not cuisine_fits(evidence[x["place_id"]],req))]
+                plan["unknowns"].append("未能在原時段核對替代餐廳及所有保留地點；保留原計畫，不自動改掉其他行程。")
         if dataset=="live" and live_notes:
             plan["unknowns"]=list(dict.fromkeys(plan.get("unknowns",[])+live_notes))
         # Separate missing plan components from ordinary travel uncertainties.
@@ -484,6 +489,18 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         if round_budget<minimum:return done(empty("剩餘額度不足以完成指定的即時搜尋與行程規劃"))
         live={"places":[],"parking":[],"request":req}
         from live_data import NEARBY_DISTRICTS
+        from urllib.parse import urlparse
+        known_prior=[]
+        if target_meal_id and previous:
+            old_slots={x["place_id"]:(x["start"],x["end"]) for x in previous.get("itinerary",[]) if x["place_id"]!=target_meal_id}
+            for p in prior_independent[:8]:
+                if not isinstance(p,dict) or google_row(p) or is_google_id(p.get("id")) or p.get("id") not in old_slots or not p.get("name") or p.get("category") not in CATEGORIES:continue
+                if (p.get("start"),p.get("end"))!=old_slots[p["id"]]:continue
+                allowed=(req["district"],)+tuple(NEARBY_DISTRICTS.get(req["district"],()) if req.get("allow_nearby") else ())
+                if p.get("district") not in allowed:continue
+                url=urlparse(p.get("source_url") or "")
+                if url.scheme!="https" or not url.hostname or "google." in url.hostname.lower() or url.hostname.lower()=="maps.app.goo.gl":continue
+                known_prior.append({k:p.get(k) for k in ("id","name","address","district","category","source_url","start","end")})
         def refresh_category(wanted_category):
             nonlocal google_calls
             if not google_places_key:return
@@ -491,7 +508,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 from google_places import refresh_place
                 for raw_id,category in refresh_google_ids[:4]:
                     if ("餐飲" if category=="餐飲" else "休閒")!=wanted_category:continue
-                    if google_calls>=MAX_GOOGLE_CALLS-2:break
+                    if google_calls>=MAX_GOOGLE_CALLS-(1 if target_meal_id and "餐飲" not in retrieved else 0):break
                     found=refresh_place(google_places_key,raw_id,req,category)
                     google_calls+=found["calls"]
                     google_pool.update({p["id"]:p for p in found["rows"]})
@@ -544,7 +561,8 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             if slot_window is not None:search_reqs=[r|{"query_slot_window":slot_window} for r in search_reqs]
             found_rows=[]; found={"status":"insufficient","http_status":None,"calls":0}
             for search_req in search_reqs:
-                if google_calls>=MAX_GOOGLE_CALLS or ("休閒" in categories and "餐飲" in categories and ({"餐飲","休閒"}-retrieved) and google_calls>=MAX_GOOGLE_CALLS-2):break
+                refresh_reserve=sum(("餐飲" if c=="餐飲" else "休閒") not in retrieved for _,c in refresh_google_ids[:4]) if target_meal_id else 0
+                if google_calls>=MAX_GOOGLE_CALLS-refresh_reserve or ("休閒" in categories and "餐飲" in categories and ({"餐飲","休閒"}-retrieved) and google_calls>=MAX_GOOGLE_CALLS-2):break
                 r=search_places(google_places_key,search_req,scope,category,variant)
                 google_calls+=r["calls"];found_rows.extend(r["rows"]);found=r
             found["rows"]=found_rows
@@ -560,19 +578,23 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             pending=len(set(categories)-retrieved)
             reserve=min(MAX_ROUNDS-agent_rounds,1+pending+(1 if "休閒" in categories and not calls["get_weather"] else 0))
             return web_rounds<MAX_WEB_ROUNDS and rounds<round_budget-reserve
-        def web_lookup(category,scope,stage="primary",focus=None,entertainment_kind=None):
+        def web_lookup(category,scope,stage="primary",focus=None,entertainment_kind=None,preserve_only=None):
             nonlocal rounds,web_actions,web_rounds
             if not can_retry():return
             if progress:progress("正在搜尋"+category+"："+ "、".join(scope)+"…")
             rounds+=1;web_rounds+=1
             lookup={**model_req,"search_districts":scope}
             if focus:lookup["retry_focus"]=focus
+            if preserve_only:lookup["preserve_only"]=preserve_only
             if entertainment_kind:lookup["entertainment_search_kind"]=entertainment_kind
             args={"district":req["district"],"date":req["date"],"category":category,"search_districts":list(scope),"stage":stage}
             try:
                 found=fetch_public_web(client,web_model or model,lookup,previous_names,category)
                 web_actions+=found["web_actions"]
                 for k in tokens:tokens[k]+=found["tokens"][k]
+                if preserve_only:
+                    ids={x["id"] for x in preserve_only}
+                    found["places"]=[p for p in found["places"] if p["id"] in ids]
                 if category=="停車":merge("parking",found["parking"])
                 else:merge("places",[p for p in found["places"] if (p["category"]=="餐飲")== (category=="餐飲")])
                 diag=found.get("diagnostics",{})
@@ -590,10 +612,19 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             if category in retrieved:return
             retrieved.add(category)
             refresh_category(category)
-            google_lookup(category,(req["district"],))
+            keep=[p for p in known_prior if ("餐飲" if p["category"]=="餐飲" else "休閒")==category]
+            if keep:
+                web_lookup(category,tuple(dict.fromkeys(p["district"] for p in keep)),"prior_source_recheck",preserve_only=keep)
+            if target_meal_id and category=="休閒":
+                # A single meal change never discovers new leisure venues. Recheck exact originals only.
+                return
+            target_row=next((x for x in (previous or {}).get("itinerary",[]) if x["place_id"]==target_meal_id),None) if target_meal_id and category=="餐飲" else None
+            from meal_style import meal_label
+            target_label=meal_label(target_row["start"],target_row["end"]) if target_row else None
+            google_lookup(category,(req["district"],),meal_label=target_label,slot_window=[target_row["start"],target_row["end"]] if target_row else None)
             if google_places_key and category!="停車" and not enough(category):
-                google_lookup(category,(req["district"],),"varied_retry",True)
-            if not google_places_key or category=="停車" or not enough(category) or (target_meal_id and category=="餐飲" and previous and any(not is_google_id(x["place_id"]) and x["place_id"]!=target_meal_id for x in previous.get("itinerary",[]))):
+                google_lookup(category,(req["district"],),"varied_retry",True,meal_label=target_label,slot_window=[target_row["start"],target_row["end"]] if target_row else None)
+            if not google_places_key or category=="停車" or not enough(category):
                 from leisure import entertainment_only
                 web_lookup(category,(req["district"],),entertainment_kind="cinema" if category=="休閒" and entertainment_only(req) else None)
                 if category=="休閒" and entertainment_only(req) and not enough(category) and can_retry():

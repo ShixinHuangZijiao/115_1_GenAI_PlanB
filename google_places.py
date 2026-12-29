@@ -132,6 +132,10 @@ def normalize(p,req,scope,category,now=None):
             "availability":"unknown","google_place_id":raw_id,"meal_styles":google_styles(types,name) if cat=="餐飲" else [],"leisure_subtypes":subtype_tags if cat!="餐飲" else [],"admission_free":False,"admission_paid":bool(cat!="餐飲" and lo is not None and lo>0),"estimated_google_price":hi is not None,"regular_hours_only":regular,"google_attributions":attrib}
     # Only clearly identified retail/public reading places are estimated as non-purchase browsing.
     browse=primary in BROWSE_TYPES or (not primary and bool(types.intersection(BROWSE_TYPES)) and not bool(types.intersection(OUTDOOR|{"movie_theater","museum","amusement_center","art_gallery","bowling_alley"}))) or primary=="market" and bool(re.search(r"地下街|商場|購物中心|百貨|商圈|夜市|市集|市場",name))
+    # A library with restricted public access or a mixed entertainment venue is not a retail browsing assumption.
+    if primary=="library" and not re.search(r"公共|市立|縣立|區立|國立公共|圖書館分館",name):browse=False
+    if re.search(r"會員專屬|會員制|私人|校內|限定入場|付費|收費|需購票|密室|影城|遊樂園|VR|電玩|桌遊",name,re.I):browse=False
+    if primary not in BROWSE_TYPES|{"market"} and types.intersection({"movie_theater","amusement_center","museum","art_gallery","bowling_alley"}):browse=False
     return browse_estimate(row,browse,google=True)
 
 def query_text(req,scope,category,variant=False):

@@ -1,7 +1,7 @@
 """Leisure preferences are separate from meal budget and checked outside the model."""
 import re
 SUBTYPES={
- "商圈百貨與書店":("商圈 百貨 商場 書店",{"shopping_mall","book_store","department_store","market","library"},r"商圈|百貨|商場|購物中心|書店|圖書館|地下街"),
+ "商圈百貨與書店":("商圈 百貨 商場 書店",{"shopping_mall","book_store","department_store","market","library"},r"商圈|百貨|商場|購物中心|書店|圖書館|地下街|夜市|市集|市場"),
  "博物館展覽與文化景點":("博物館 美術館 展覽 文化中心",{"museum","art_gallery","cultural_center","historical_landmark","monument"},r"博物館|美術館|展覽|藝術館|文化中心|紀念館|古蹟"),
  "保齡球":("保齡球館 bowling alley",{"bowling_alley"},r"保齡球|bowling"),
  "撞球":("撞球館 台球 billiards pool hall",{"billiards_hall","billiard_hall","pool_hall"},r"撞球|台球|billiard|pool hall"),
@@ -64,7 +64,7 @@ def browse_estimate(p,verified_browse=False,google=False):
     if p.get("category")=="餐飲" or not verified_browse or p.get("admission_free") is True:return p
     basis=p.get("price_basis","")
     # Independent evidence of a mandatory fee must never be overwritten. For Google, a retail priceRange is shopping spend, not an admission quote.
-    if not google and (p.get("admission_paid") and re.search(MANDATORY_FEE,basis) or p.get("price_max") is not None and p["price_max"]>0 and not re.search(r"商品|書籍|購物|選購|消費區間|售價",basis)):return p
+    if not google and (re.search(MANDATORY_FEE,basis) and not re.search(r"免門票|免費入場|免收|不收門票|無低消|不需購票",basis) or p.get("price_max") is not None and p["price_max"]>0 and not re.search(r"商品|書籍|購物|選購|消費區間|售價",basis)):return p
     estimated=dict(p)
     estimated.update(retail_price_min=p.get("price_min"),retail_price_max=p.get("price_max"),price_min=0,price_max=0,admission_free=False,admission_paid=False,browse_assumption=True,price_source_url=None,price_basis=BROWSE_NOTE+(" 原資料為可選消費參考，不是門票。" if p.get("price_max") is not None else ""))
     return estimated
@@ -104,7 +104,7 @@ def constraint_reason(p,req):
     chosen=selected(req)
     if chosen and not set(chosen).intersection(tags(p)):return "活動類型未符合或尚未核對"
     pref=req.get("leisure_spending","不限"); status=fee_status(p); cap=req.get("leisure_budget")
-    if pref=="免費限定" and status!="free":return "未有明確免費入場證據（不購物的預估不等於已證實免費）"
+    if pref=="免費限定" and status not in ("free","browse_estimate"):return "未有明確免費入場證據，且不是可按不購物估算的公共瀏覽活動"
     if pref=="付費活動" and status not in ("paid","paid_unknown"):return "未有付費活動證據"
     if p.get("activity_session_unknown"):return "票價有資料，但指定日期場次及時長未確認"
     if cap is not None and (p.get("price_max") is None or status=="unknown"):return "活動費用未查到，不能確認符合每人 NT$ "+str(cap)+" 上限"
