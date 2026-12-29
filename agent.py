@@ -271,6 +271,20 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 note=category+"即時搜尋服務未成功；不使用快照替代。"
                 live_notes.append(note)
                 trace.append({"name":"live_web_search","arguments":{"district":req["district"],"category":category},"status":"unavailable","results":{"status":"unavailable","note":note}})
+            # Supplement sparse search results by directly re-fetching official sources.
+            # This is not a snapshot fallback: current page HTTP + parsed current values.
+            if category in ("餐飲","休閒"):
+                verified=[p for p in live["places"] if ((p["category"]=="餐飲")== (category=="餐飲")) and p.get("price_max") is not None and p["price_max"]<=req["budget_per_person"] and p.get("schedule_windows")]
+                if len(verified)<(2 if category=="餐飲" else 1):
+                    from official_live import discover_official
+                    direct=discover_official(req,category)
+                    if direct["status"]!="not_applicable":
+                        existing={p["id"]:p for p in live["places"]}
+                        for p in direct["places"]:existing.pop(p["id"],None)
+                        live["places"]=direct["places"]+list(existing.values())
+                        note=category+" 官方網站即時補查："+str(len(direct["places"]))+" 筆。"
+                        live_notes.append(note)
+                        trace.append({"name":"direct_official_lookup","arguments":{"district":req["district"],"category":category},"status":direct["status"],"results":{"status":direct["status"],"sources":direct["sources"],"retrieved_at":direct["retrieved_at"],"candidate_count":len(direct["places"]),"note":note}})
         if not live["places"]:
             plan=empty("即時網路搜尋沒有取得可用地點。")
             plan["unknowns"].extend(live_notes)

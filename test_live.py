@@ -23,6 +23,32 @@ def search_response(rows=(),parking=(),sources=SOURCES):
 def parking(**kwargs):
     return venue(name="測試停車",address="臺北市文山區測試路5號",hourly=20,unit_minutes=30,uniform_rate=True,price_evidence="全日每小時20元",windows=[dict(start="00:00",end="24:00",last_entry="24:00")])|kwargs
 class TestLive(unittest.TestCase):
+    def setUp(self):
+        # Never perform a live network lookup in unit tests.
+        self.official=patch("official_live.discover_official",return_value={"status":"not_applicable","places":[],"sources":{},"retrieved_at":"stamp"})
+        self.official.start();self.addCleanup(self.official.stop)
+    def test_direct_live_recovery(self):
+        rid=identity(venue()["name"],venue()["address"])
+        official,_=parse_results({"places":[venue()]},SOURCES,request(),"stamp")
+        with patch("official_live.discover_official",return_value={"status":"ok","places":official,"sources":SOURCES,"retrieved_at":"stamp"}):
+            f=Fake([search_response([],sources=SOURCES),places(),final([item(rid,260)])])
+            a=run_agent(f,"mock",request(),dataset="live",round_budget=8)
+            self.assertEqual(a["result"]["status"],"planned")
+            self.assertEqual(a["trace"][1]["name"],"direct_official_lookup")
+    def test_direct_parsing_actual_format(self):
+        from official_live import meal_rows,mall_rows,y_hours
+        text="館前店 詳細資訊 > 館前店 地址： 台北市中正區館前路59號 map 電話： 123 營業時間： 05:00~隔日04:00 支付工具"
+        menu="炭香牛燒肉丼｜只要 169元 🕙 10:00－22:00"
+        q=request(district="中正區")
+        result=meal_rows(text,menu,q,"stamp")
+        self.assertEqual(result[0]["price_max"],169)
+        self.assertEqual(result[0]["schedule_windows"],[["10:00","22:00","22:00"]])
+        self.assertFalse(meal_rows(text,menu,q|{"budget_per_person":100},"stamp"))
+        self.assertEqual(y_hours("週一10:00-22:00週二10:00-隔日04:00週三到週六05:00-隔日04:00週日05:00-22:00",1),[("10:00","24:00")])
+        self.assertFalse(y_hours("營業時間看現場",1))
+        mall="台北地下街 大型的百貨商場 地址 臺北市中正區市民大道一段100號(地下街) 營業時間 上午11時至晚上9時30分 (周一至周五)；上午11時至晚上10時(周六、日及例假日)"
+        self.assertEqual(mall_rows(mall,q,"stamp")[0]["price_max"],0)
+
     def test_search_citation_required(self):
         p,_=parse_results({"places":[venue(source_url="https://example.org/fabricated")]},SOURCES,request(),"stamp")
         self.assertEqual(p,[])

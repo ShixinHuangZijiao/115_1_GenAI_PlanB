@@ -135,7 +135,7 @@ def display_plan(answer,request,compact=False):
             st.write(f"每人預估 NT$ {i['estimated_cost_per_person']}" if i["estimated_cost_per_person"] is not None else "暫定地點：費用待確認（不代表免費）")
             if not compact:
                 if p.get("price_basis"):st.caption("價格依據："+p["price_basis"])
-                st.caption(f"營業依據：{p.get('opening_hours') or '未知'}｜查詢：{p.get('checked_at','未知')}")
+                st.caption(f"營業依據：{p.get('opening_hours') or '未知'}｜查詢：{p.get('checked_at','未知')}"+("｜直接解析官方網站" if p.get("retrieval_method")=="official_http" else ""))
                 urls=[("地點來源",p.get("source_url")),("價格來源",p.get("price_source_url")),("營業來源",p.get("hours_source_url"))]
                 shown=set()
                 for label,url in urls:
@@ -226,7 +226,7 @@ if "active_answer" in st.session_state:
     leisure=sum(i["estimated_cost_per_person"] or 0 for i in result["itinerary"] if evidence.get(i["place_id"],{}).get("category")!="餐飲")
     park=(result.get("parking") or {}).get("estimated_total_fee",0)
     cols=st.columns(3)
-    cols[0].metric("每人餐費",f"NT$ {meal}" if result["itinerary"] else "尚未估算")
+    cols[0].metric("每人餐費",f"NT$ {meal}" if any(evidence.get(i["place_id"],{}).get("category")=="餐飲" for i in result["itinerary"]) else "尚未安排")
     cols[1].metric("每人休閒費",("待確認" if leisure_wait else f"NT$ {leisure}") if result["itinerary"] else "尚未估算")
     cols[2].metric("全團預估總費用",(f"已知 NT$ {(meal+leisure)*st.session_state.active_request['people']+park}" if leisure_wait else f"NT$ {(meal+leisure)*st.session_state.active_request['people']+park}") if result["itinerary"] else "尚未估算")
     for u in result["unknowns"]:st.write("• "+u)
