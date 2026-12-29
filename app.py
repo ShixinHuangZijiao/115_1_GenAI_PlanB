@@ -3,7 +3,6 @@ import hmac
 import re
 import os
 from pathlib import Path
-from threading import Lock
 from datetime import datetime, date, time, timedelta
 from dotenv import load_dotenv
 import streamlit as st
@@ -23,32 +22,19 @@ def setting(name):
     try:return str(st.secrets.get(name,""))
     except Exception:return ""
 
-@st.cache_resource
-def global_budget():return {"lock":Lock(),"used":0}
-def reserve(remaining):
-    ledger=global_budget()
-    with ledger["lock"]:
-        n=min(MAX_API_CALLS,remaining,200-ledger["used"])
-        if n<1:return 0
-        ledger["used"]+=n
-        return n
-def release(reserved,used):
-    ledger=global_budget()
-    with ledger["lock"]:ledger["used"]-=max(0,reserved-used)
-
 key,model,token=setting("OPENAI_API_KEY"),setting("OPENAI_MODEL"),setting("SMOKE_TEST_TOKEN")
 provided=st.sidebar.text_input("管理者測試碼",type="password")
 authorized=bool(key and model and token and provided and hmac.compare_digest(provided.encode(),token.encode()))
 if not key or not model or not token:st.warning("尚未設定 API 測試環境，請管理者設定 Secrets。")
 elif not authorized:st.info("開啟側欄，輸入原先設定的測試碼即可開始規劃；未輸入不會消耗 API。")
-st.sidebar.caption("本階段保留開發測試保護；資料工具本身不耗用模型額度。")
+st.sidebar.caption("測試碼授權後可持續規劃與重排；模型呼叫次數僅供用量紀錄。")
 st.session_state.setdefault("model_calls",0)
 st.session_state.setdefault("replans",0)
 calls_display=st.sidebar.empty()
-calls_display.write(f"本次連線模型使用：{st.session_state.model_calls}/30")
+calls_display.write(f"本次連線模型使用：{st.session_state.model_calls} 次")
 replans_display=st.sidebar.empty()
-replans_display.write(f"行程變更：{st.session_state.replans}/5")
-st.sidebar.caption("另有本服務程序最多200次模型呼叫的測試上限；重啟會重置，非實際費用硬上限。")
+replans_display.write(f"行程變更：{st.session_state.replans} 次")
+st.sidebar.caption("單次規劃仍有防無限迴圈上限（最多 8 次模型請求）；實際 API 費用及平台配額另計。")
 
 mode_labels={"live":"即時網路搜尋","real":"已查核公開資料快照","demo":"固定驗收資料（虛構）"}
 with st.expander("資料來源模式｜預設即時網路",expanded=False):
@@ -81,18 +67,11 @@ with st.container(key="plan_form_shell"):
             parking_budget=b.number_input("停車總費用上限 NT$",0,500,80,step=10)
             plan_type=st.selectbox("行程內容",["餐飲","休閒","餐飲與休閒"])
             notes=st.text_area("額外需求（選填）",max_chars=200,placeholder="例如想先吃飯，再找室內景點")
-            submit=st.form_submit_button("開始規劃",disabled=not authorized or st.session_state.model_calls>=30,type="primary",use_container_width=True)
+            submit=st.form_submit_button("開始規劃",disabled=not authorized,type="primary",use_container_width=True)
 
 def execute(req,data,prior=None,prior_names=()):
     if not authorized:return None
-    n=reserve(30-st.session_state.model_calls)
-    if data=="live" and n<3:
-        release(n,0)
-        st.error("即時搜尋需要至少三次剩餘模型額度。")
-        return None
-    if not n:
-        st.error("目前模型測試額度已使用完畢。")
-        return None
+    n=MAX_API_CALLS
     used=n
     try:
         from openai import OpenAI
@@ -107,7 +86,6 @@ def execute(req,data,prior=None,prior_names=()):
         return None
     finally:
         st.session_state.model_calls+=used
-        release(n,used)
 if submit:
     req=dict(district=district,date=str(day),start_time=start.strftime("%H:%M"),end_time=end.strftime("%H:%M"),people=int(people),budget_per_person=int(budget),transport=transport,parking_budget=int(parking_budget),notes=notes,plan_type=plan_type,event="無",exclude_ids=[])
     if dataset=="live" and req["plan_type"]=="餐飲" and re.search(r"(再|接著|然後|之後).{0,12}(景點|休閒|室內|逛|看展|電影)",notes) and not re.search(r"(不需要|不要|不用).{0,6}(景點|休閒|室內|逛|看展|電影)",notes):
@@ -266,7 +244,7 @@ if "active_answer" in st.session_state:
             new_notes=st.text_area("你想怎麼改？",max_chars=200,placeholder="例如想改吃日式料理")
         else:
             st.caption("重新找適合雨天的室內行程，不會重新安排戶外活動。")
-        go=st.form_submit_button("更新我的行程",disabled=not authorized or st.session_state.replans>=5 or st.session_state.model_calls>=30,type="primary",use_container_width=True)
+        go=st.form_submit_button("更新我的行程",disabled=not authorized,type="primary",use_container_width=True)
     if go:
         newreq=dict(req)
         newreq["event"]=event
@@ -333,5 +311,5 @@ if "active_answer" in st.session_state:
         st.download_button("下載驗收 JSON",data=__import__("json").dumps(active,ensure_ascii=False,indent=2),file_name="plan_b_acceptance.json",mime="application/json")
 
 st.markdown('<div class="pb-foot"><b>PLAN B · 一起把計畫變成下一站。</b><br>行程依公開來源估算。實際營業、費用、路況、空位及供應以現場資訊為準。</div>',unsafe_allow_html=True)
-calls_display.write(f"本次連線模型使用：{st.session_state.model_calls}/30")
-replans_display.write(f"行程變更：{st.session_state.replans}/5")
+calls_display.write(f"本次連線模型使用：{st.session_state.model_calls} 次")
+replans_display.write(f"行程變更：{st.session_state.replans} 次")
