@@ -122,6 +122,46 @@ class GooglePlacesTests(unittest.TestCase):
         self.assertLessEqual(sum(x["estimated_cost_per_person"] for x in food),400)
         self.assertEqual(a["result"]["outcome"],"conditional")
         for p in meals+leisure:self.assertNotIn(p["displayName"]["text"],str(f.requests))
+    def test_outdoor_candidates_force_weather_before_early_final(self):
+        q=params(notes="",allow_nearby=True,transport="大眾運輸")
+        meals=[raw_place(1,"虛構午餐",lo=100,hi=200),raw_place(2,"虛構晚餐",lo=100,hi=200)]
+        parks=[raw_place(3,"虛構公園甲",lo=0,hi=0,typ="park"),raw_place(4,"虛構公園乙",lo=0,hi=0,typ="park")]
+        from test_agent import call,response
+        weather=lambda:response(call("get_weather",{"district":q["district"],"date":q["date"],"time":"18:30"}))
+        forecast={"status":"ok","rain":False,"precipitation_probability":0,"start":q["date"]+"T11:00","end":q["date"]+"T21:00","source_ids":["TEST:WEATHER"]}
+        f=Fake([places(),places("戶外休閒",indoor=False),final([]),weather(),final([])])
+        with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(meals),fake_http(parks)]) as h,patch("live_data.live_weather",return_value=forecast) as w:
+            a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
+        self.assertEqual(f.requests[3]["tool_choice"],{"type":"function","name":"get_weather"})
+        self.assertEqual(w.call_count,1)
+        self.assertEqual(h.call_count,3)
+        self.assertEqual(len(a["result"]["itinerary"]),4,a["result"])
+        self.assertEqual(a["result"]["missing_components"],[])
+        self.assertEqual(a["result"]["unplanned_gaps"],[])
+        self.assertLessEqual(a["agent_model_calls"],5)
+        self.assertLessEqual(a["model_calls"],14)
+
+    def test_rain_or_unknown_weather_retries_safe_indoor_candidates(self):
+        q=params(notes="",allow_nearby=False,transport="大眾運輸")
+        meals=[raw_place(1,"虛構午餐",lo=100,hi=200),raw_place(2,"虛構晚餐",lo=100,hi=200)]
+        parks=[raw_place(3,"虛構公園甲",lo=0,hi=0,typ="park"),raw_place(4,"虛構公園乙",lo=0,hi=0,typ="park")]
+        indoors=[raw_place(5,"虛構展覽甲",lo=0,hi=0,typ="museum"),raw_place(6,"虛構展覽乙",lo=0,hi=0,typ="art_gallery")]
+        from test_agent import call,response
+        weather=lambda:response(call("get_weather",{"district":q["district"],"date":q["date"],"time":"18:30"}))
+        for forecast in ({"status":"ok","rain":True,"precipitation_probability":90,"start":q["date"]+"T11:00","end":q["date"]+"T21:00","source_ids":["TEST:WEATHER"]},{"status":"unknown","source_ids":[]}):
+            with self.subTest(forecast=forecast["status"]):
+                f=Fake([places(),places("戶外休閒",indoor=False),final([]),weather(),final([])])
+                with patch("google_places.httpx.post",side_effect=[fake_http(meals),fake_http(meals),fake_http(parks),fake_http(indoors)]) as h,patch("live_data.live_weather",return_value=forecast):
+                    a=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY)
+                self.assertEqual(h.call_count,4)
+                self.assertEqual(len(a["result"]["itinerary"]),4,a["result"])
+                self.assertEqual(a["result"]["missing_components"],[])
+                e={p["id"]:p for p in a["google_evidence"]}
+                self.assertTrue(all(e[r["place_id"]]["category"]!="戶外休閒" for r in a["result"]["itinerary"]))
+                self.assertTrue(any(t["name"]=="google_places_search" and t["arguments"].get("stage")=="weather_slot_retry" for t in a["trace"]))
+                self.assertLessEqual(a["model_calls"],14)
+                self.assertLessEqual(a["google_calls"],MAX_GOOGLE_CALLS)
+
     def test_evening_chooses_unknown_fee_attraction_over_underground(self):
         q=request(adaptive_search=True,allow_nearby=False,district="中正區",start_time="18:00",end_time="21:00",plan_type="餐飲與休閒",people=2,budget_per_person=400)
         def r(i,name,typ="museum",lo=None,hi=None):

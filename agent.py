@@ -599,6 +599,25 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             if day_plan.slots(req):
                 return day_plan.candidate_count(req,category,candidates,distinct=bool(google_places_key))
             return len(candidates)>=2 if google_places_key and category=="休閒" else bool(candidates)
+        def needs_weather():
+            if "休閒" not in retrieved or calls["get_weather"] or day_plan.indoor_required(req):return False
+            leisure=eligible_rows("休閒")
+            outdoor=[p for p in leisure if p["category"]=="戶外休閒" and p["id"] not in req["exclude_ids"]]
+            if not outdoor:return False
+            # A targeted meal change must also revalidate any preserved outdoor stop.
+            if target_meal_id and previous:
+                return any(p["id"]==x["place_id"] for p in outdoor for x in previous.get("itinerary",[]))
+            indoor=[p for p in leisure if p["category"]=="室內休閒" and p["id"] not in req["exclude_ids"]]
+            if day_plan.outdoor_requested(req):return True
+            if not day_plan.slots(req):return not indoor
+            if not day_plan.candidate_count(req,"休閒",indoor):return True
+            # A count alone cannot prove the indoor options fit the complete day.
+            if all(c in retrieved for c in categories if c!="停車"):
+                pool={p["id"]:p for p in eligible_rows("餐飲")+indoor}
+                plan,_=day_plan.build(req,pool,None,empty("weather preflight"),previous)
+                gaps,_=day_plan.coverage(req,plan["itinerary"],pool)
+                return any(label.startswith("休閒") for label in gaps)
+            return False
         def merge(kind,rows):
             for p in rows:
                 old=next((x for x in live[kind] if x["id"]==p["id"]),None)
@@ -762,9 +781,11 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                         if category=="休閒" and billiards_only(req) and not enough(category) and can_retry():
                             exact=billiards_focus(scope)
                             if exact:web_lookup(category,scope,"billiards_tariff_recheck",exact)
+            if category!="停車":joint_retry()
+        def joint_retry(weather_recheck=False):
             # Independent category counts cannot prove that lunch, leisure and dinner fit together.
             # Joint lookahead only after both category tool scopes are authorized; not a prefetch. No Google data goes to a model.
-            if category!="停車" and day_plan.slots(req) and not target_meal_id and all(c in retrieved and enough(c) for c in categories if c!="停車"):
+            if day_plan.slots(req) and not target_meal_id and all(c in retrieved for c in categories if c!="停車") and (weather_recheck or all(enough(c) for c in categories if c!="停車")):
                 joint_cache={}
                 def joint_missing():
                     pool={p["id"]:p for p in [*live["places"],*google_pool.values()] if candidate_fits(p,req)}
@@ -772,19 +793,20 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                     if signature in joint_cache:return joint_cache[signature]
                     # Outdoor weather is still to be verified by the agent; avoid treating that unknown as a search failure.
                     outdoor=any(p.get("category")=="戶外休閒" for p in pool.values())
-                    indoor=any(p.get("category")=="室內休閒" for p in pool.values())
-                    if outdoor and not indoor:return []
-                    plan,_=day_plan.build(req,pool,None,empty("preflight"),previous)
+                    if outdoor and weather is None and needs_weather():return []
+                    plan,_=day_plan.build(req,pool,weather,empty("preflight"),previous)
                     missing,_=day_plan.coverage(req,plan["itinerary"],pool)
                     joint_cache[signature]=missing
                     return missing
                 uncovered=joint_missing()
+                if weather_recheck:uncovered=[label for label in uncovered if label.startswith("休閒")]
                 for label in uncovered[:2]:
                     target=next((s for s in day_plan.slots(req) if s[0]==label),None)
                     if not target or label not in joint_missing():continue
                     _,category,lo,hi,_=target
                     focus=[f"補足整體時程中的{label} {day_plan.hh(lo)}–{day_plan.hh(hi)}；找較短停留、符合累計預算及指定營業時段的新地點。不得刪除其他必要餐別。"]
-                    google_lookup(category,(req["district"],),"joint_slot_retry",True,label if category=="餐飲" else None,[day_plan.hh(lo),day_plan.hh(hi)])
+                    if weather_recheck:focus.append("依已取得的逐時預報，補查可安全安排的室內候選，不變更使用者指定類型與費用。")
+                    google_lookup(category,(req["district"],),"weather_slot_retry" if weather_recheck else "joint_slot_retry",True,label if category=="餐飲" else None,[day_plan.hh(lo),day_plan.hh(hi)])
                     if label in joint_missing() and can_retry():web_lookup(category,(req["district"],),"joint_slot_retry",focus)
                     if label in joint_missing() and req.get("allow_nearby"):
                         nearby=NEARBY_DISTRICTS.get(req["district"],())
@@ -798,6 +820,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             scanned={t.get("arguments",{}).get("category") for t in trace if t["name"]=="search_places" and t["status"]!="invalid"}
             if req["plan_type"] in ("餐飲","餐飲與休閒") and "餐飲" not in scanned and calls["search_places"]<2:needed.append("search_places")
             if req["plan_type"] in ("休閒","餐飲與休閒") and not scanned.intersection({"室內休閒","戶外休閒"}) and calls["search_places"]<2:needed.append("search_places")
+            if needs_weather():needed.append("get_weather")
         elif req["plan_type"]=="餐飲與休閒":
             scanned={t.get("arguments",{}).get("category") for t in trace if t["name"]=="search_places" and t["status"]!="invalid"}
             if "餐飲" not in scanned and calls["search_places"]<2:needed.append("search_places")
@@ -895,6 +918,9 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 if dataset=="live":
                     if name=="get_weather":
                         result=live_weather(**actual)
+                        weather=result
+                        if "休閒" in retrieved and any(p["category"]=="戶外休閒" for p in eligible_rows("休閒")):
+                            joint_retry(weather_recheck=True)
                     elif name=="search_places":
                         retrieve_category("餐飲" if actual["category"]=="餐飲" else "休閒")
                         result=search_live_places(live,actual)
