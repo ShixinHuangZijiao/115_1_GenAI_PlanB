@@ -225,6 +225,7 @@ def candidate_count(req, category, candidates, distinct=False):
 def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=None):
     """Bounded beam search over verified candidates only, no artificial venues."""
     from agent import normal_open,weather_covers,verify
+    from routes import transfer_buffer
     from live_data import NEARBY_DISTRICTS
     targets=_targets or slots(req)
     if not targets:return verified,None
@@ -261,20 +262,22 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=Non
     # A suffix feasibility bound reserves time, meal budget and distinct meal venues for later meals.
     # We use the earliest valid completion per venue; taking a longer earlier meal cannot improve feasibility.
     meal_indices=[i for i,t in enumerate(targets) if t[1]=="餐飲"]
+    route_sensitive=bool(req.get("_route_buffers"))
+    def prev_key(p):return p.get("id") if route_sensitive else p.get("district","")
     @lru_cache(maxsize=20000)
-    def future_meals(index,last,district,meal,used):
+    def future_meals(index,last,prev_id,meal,used):
         remaining=[i for i in meal_indices if i>=index]
         if not remaining:return 0
         idx=remaining[0];best=0; earliest={}
         for row,a,b,q,price in slot_options[idx]:
             pid=row["place_id"];d=evidence[pid].get("district")
-            buffer=0 if not district else (30 if district!=d else 15)
+            buffer=transfer_buffer(req,evidence.get(prev_id) if route_sensitive else {"district":prev_id} if prev_id else None,evidence[pid])
             if pid in used or a<last+buffer or meal+price>req["budget_per_person"]:continue
             if pid not in earliest or b<earliest[pid][0]:earliest[pid]=(b,d,price)
         for pid,(b,d,price) in earliest.items():
-            best=max(best,1+future_meals(idx+1,b,d,meal+price,tuple(sorted((*used,pid)))))
+            best=max(best,1+future_meals(idx+1,b,prev_key(evidence[pid]),meal+price,tuple(sorted((*used,pid)))))
             if best==len(remaining):return best
-        return max(best,future_meals(idx+1,last,district,meal,used))
+        return max(best,future_meals(idx+1,last,prev_id,meal,used))
     for slot_index,(label,cat,lo,hi,anchor) in enumerate(targets):
         options=slot_options[slot_index]
         nxt=[]
@@ -284,7 +287,7 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=Non
             last=_minutes(chosen[-1]["end"]) if chosen else start
             for row,a,b,q,price in options:
                 pid=row["place_id"]
-                buffer=0 if not chosen else (30 if evidence[chosen[-1]["place_id"]].get("district")!=evidence[pid].get("district") else 15)
+                buffer=transfer_buffer(req,evidence[chosen[-1]["place_id"]] if chosen else None,evidence[pid])
                 if pid in used or a<last+buffer or meal+(price if cat=="餐飲" else 0)>req["budget_per_person"]:continue
                 from leisure import total_fits
                 leisure_spent=sum(r["estimated_cost_per_person"] or 0 for r in chosen if evidence[r["place_id"]].get("category")!="餐飲")
@@ -296,7 +299,7 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=Non
             meals=tuple(sorted(r["place_id"] for r in chosen if evidence[r["place_id"]].get("category")=="餐飲"))
             last=_minutes(chosen[-1]["end"]) if chosen else start
             district=evidence[chosen[-1]["place_id"]].get("district") if chosen else ""
-            potential=len(meals)+future_meals(slot_index+1,last,district,meal,meals)
+            potential=len(meals)+future_meals(slot_index+1,last,prev_key(evidence[chosen[-1]["place_id"]]) if chosen else "",meal,meals)
             return (-potential,-len(meals),-len(chosen),max(0,gap-90),max(0,end-last-60) if chosen and slot_index==len(targets)-1 and req["plan_type"]!="餐飲" else 0,-score,meal)
         # Keep diverse end times, budgets and meal venue sets; many equivalent shopping variants
         # must not crowd out the earlier end times that allow dinner.
@@ -307,7 +310,7 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=Non
             ids=tuple(sorted(r["place_id"] for r in chosen if evidence[r["place_id"]].get("category")=="餐飲"))
             district=evidence[chosen[-1]["place_id"]].get("district") if chosen else ""
             leisure_spent=sum(r["estimated_cost_per_person"] or 0 for r in chosen if evidence[r["place_id"]].get("category")!="餐飲")
-            family=(last,district,meal,leisure_spent,ids,len(chosen))
+            family=(last,district,meal,leisure_spent,ids,len(chosen),chosen[-1]["place_id"] if chosen and req.get("_route_buffers") else "")
             if family in families:duplicates.append(v)
             else:families.add(family);diverse.append(v)
         diverse_keep=min(len(diverse),max(120,160-min(len(duplicates),40)))

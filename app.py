@@ -25,10 +25,13 @@ def setting(name):
 
 key,model,token=setting("OPENAI_API_KEY"),setting("OPENAI_MODEL"),setting("SMOKE_TEST_TOKEN")
 google_key=setting("GOOGLE_PLACES_API_KEY")
+routes_key=setting("GOOGLE_ROUTES_API_KEY")
 try:session_limit=max(1,min(100,int(setting("SESSION_PLAN_LIMIT") or "20")))
 except ValueError:session_limit=20
 st.session_state.setdefault("plan_requests",0)
 st.session_state.setdefault("google_calls",0)
+st.session_state.setdefault("route_calls",0)
+if routes_key:st.sidebar.caption(f"Google Routes 路線查詢：{st.session_state.route_calls} 次（每次規劃最多 8 次）")
 permit_plan=st.session_state.plan_requests<session_limit
 provided=st.sidebar.text_input("管理者測試碼",type="password")
 authorized=bool(key and model and token and provided and hmac.compare_digest(provided.encode(),token.encode()))
@@ -103,10 +106,11 @@ def execute(req,data,prior=None,prior_names=(),fresh_avoid_ids=(),refresh_google
         from openai import OpenAI
         client=OpenAI(api_key=key,max_retries=0,timeout=60)
         with st.status("正在準備規劃…",expanded=True) as progress:
-            answer=run_agent(client,model,req,dataset=data,previous=prior,round_budget=n,web_model=setting("OPENAI_WEB_SEARCH_MODEL") or model,previous_names=prior_names,progress=lambda label:progress.update(label=label),google_places_key=google_key or None,fresh_avoid_ids=fresh_avoid_ids,refresh_google_ids=refresh_google_ids,target_meal_id=target_meal_id,target_avoid_brand=target_avoid_brand,prior_independent=prior_independent,prior_meal_ids=prior_meal_ids)
+            answer=run_agent(client,model,req,dataset=data,previous=prior,round_budget=n,web_model=setting("OPENAI_WEB_SEARCH_MODEL") or model,previous_names=prior_names,progress=lambda label:progress.update(label=label),google_places_key=google_key or None,fresh_avoid_ids=fresh_avoid_ids,refresh_google_ids=refresh_google_ids,target_meal_id=target_meal_id,target_avoid_brand=target_avoid_brand,prior_independent=prior_independent,prior_meal_ids=prior_meal_ids,google_routes_key=routes_key or None)
             progress.update(label="行程已整理" if answer["result"].get("outcome")=="ready" else "查詢完成，請查看尚待核對的項目",state="complete",expanded=False)
         used=answer["model_calls"]
         st.session_state.google_calls+=answer.get("google_calls",0)
+        st.session_state.route_calls+=answer.get("route_calls",0)
         return answer
     except Exception:
         st.error("規劃服務暫時失敗，原行程未被更新。可能已有部分請求送出，實際用量請查服務商。")
@@ -146,6 +150,7 @@ def display_plan(answer,request,compact=False):
     if not result["itinerary"]:st.warning("目前沒有可核對的行程。")
     prev_addr=None
     prev_end=None
+    route_legs=answer.get("route_legs",[])
     trip_version=st.session_state.replans
     for j,i in enumerate(result["itinerary"]):
         p=evidence.get(i["place_id"],{})
@@ -157,7 +162,14 @@ def display_plan(answer,request,compact=False):
                 start_min=time.fromisoformat(i["start"])
                 end_min=time.fromisoformat(prev_end)
                 gap=(start_min.hour*60+start_min.minute)-(end_min.hour*60+end_min.minute)
-                if gap>=0:st.markdown(ui.move_gap(gap,request["transport"]),unsafe_allow_html=True)
+                if gap>=0:
+                    st.markdown(ui.move_gap(gap,request["transport"]),unsafe_allow_html=True)
+                    leg=route_legs[j-1] if j-1<len(route_legs) else {}
+                    if leg.get("status")=="ok":
+                        st.caption(f"Google Maps 路線預估：{leg['minutes']} 分鐘、{leg['distance_meters']/1000:.1f} 公里；已保留 {gap} 分鐘。實際路況仍可能變動。")
+                    elif answer["dataset"]=="live":
+                        st.warning("本段交通耗時尚未核對；上方是排程留白，不是實際路線時間。")
+                    if leg.get("status")=="ok" and request["transport"]=="步行":st.caption("步行路線為測試版，可能缺少人行道或行人通道，請注意現場安全。")
             except (ValueError,TypeError):pass
         with st.container(border=True):
             from meal_style import meal_label
@@ -242,7 +254,7 @@ if "active_answer" in st.session_state:
     if result.get("required_time_slots"):st.caption("本次行程目標："+ " → ".join(result["required_time_slots"])+"；預算為全天餐費合計，保留交通及休息時間。")
     if result.get("unplanned_gaps"):st.warning("尚未安排的長時段："+ "、".join(x["start"]+"–"+x["end"] for x in result["unplanned_gaps"]))
     if result.get("missing_components"):st.warning("尚缺必要項目："+"、".join(result["missing_components"]))
-    if result.get("cross_districts"):st.info("已啟用鄰區備援："+"、".join(result["cross_districts"])+"。跨區交通時間尚未實測，請使用地圖確認，並保留額外移動時間；沒有起點時不能估算實際距離。")
+    if result.get("cross_districts"):st.info("已啟用鄰區備援："+"、".join(result["cross_districts"])+"。"+("站間路線已核對；出發點、停車接駁及實際路況仍須確認。" if active.get("route_verified") is True else "跨區交通時間尚未核對，請使用地圖確認。"))
     meal_items=[i for i in result["itinerary"] if evidence.get(i["place_id"],{}).get("category")=="餐飲"]
     leisure_items=[i for i in result["itinerary"] if evidence.get(i["place_id"],{}).get("category")!="餐飲"]
     meal=sum(i["estimated_cost_per_person"] or 0 for i in meal_items)
@@ -265,13 +277,16 @@ if "active_answer" in st.session_state:
         cols[2].metric("全團預估總費用",(f"已知 NT$ {(meal+leisure)*current_req['people']+park}" if cost_incomplete else f"NT$ {(meal+leisure)*current_req['people']+park}") if any_cost_known else "尚未估算")
     if browse_estimated:st.caption("休閒費及全團預估包含不購物之條件式估計，不是免費入場保證；選購商品、付費設施、入場費與低消另計。")
     if cost_incomplete:st.caption("已知費用只包含目前可估算項目，未確認費用不視為零。若只有停車已查到，總額僅包含停車。")
+    if active["dataset"]=="live":
+        if active.get("route_verified") is True:st.success(f"路線耗時已依所選交通方式核對（Google Maps，{active.get('route_calls',0)} 次查詢）。")
+        elif len(result["itinerary"])>1:st.warning("路線耗時未全部核對；未啟用 Routes API 或查詢失敗時，不應把轉場留白當作真實交通耗時。")
     st.markdown("#### 行程時間軸")
     addresses=[evidence.get(i["place_id"],{}).get("address") for i in result["itinerary"]]
     if active["dataset"]!="demo" and len(addresses)>=2 and all(addresses):
         route_params={"api":1,"origin":addresses[0],"destination":addresses[-1],"travelmode":{"汽車":"driving","步行":"walking","大眾運輸":"transit"}.get(current_req["transport"],"walking")}
         if len(addresses)>2:route_params["waypoints"]="|".join(addresses[1:-1])
         st.link_button("查看整段行程路線 ↗","https://www.google.com/maps/dir/?"+urlencode(route_params),use_container_width=True,key=f"whole_route_{version}")
-        st.caption("交由地圖服務確認距離與實際交通時間，非本站即時路線計算。")
+        st.caption("用地圖查看完整路線；出發地未提供、即時路況或實際交通仍須確認。")
     display_plan(active,current_req)
     visible_notes=[u for u in result["unknowns"] if "網路找到" not in u and "官方網站即時補查" not in u]
     if visible_notes:
