@@ -10,3 +10,8 @@
 - 此階段只完成 deterministic tools，不等於模型 Agent 驗收。下一階段接入 Function Calling、驗證營業時段、限制工具次數，以及 Streamlit 介面。無 OpenAI API 呼叫或費用。
 
 離線測試：`python -B -m unittest -v test_tools`。
+
+## 2026-12-30 正式即時來源補充（不改原快照）
+- Agent 選工具後，由工具查 Open-Meteo 即時預報、OpenAI web search、Google Places (New) 或官方網站；後端另依候選路段查 Google Routes Compute Routes（[來源](https://developers.google.com/maps/documentation/routes/compute_route_directions)）。只取用途必要欄位，Google 原始資料不送模型或寫入快照、儲存檔或下載驗收 JSON。
+- Routes 只提供目前行程相鄰站點估計，步行、汽車、大眾運輸分開；最多8次/任務，不提供出發地至首站、末站返程或停車接駁估時。沒有來源或路線不足明示待核對。
+- 汽車停車僅使用能辨識小客車／小型車費率及計費單位的公開證據，拒絕僅有機車費率或車種不明資料；估費不等於即時空位。
