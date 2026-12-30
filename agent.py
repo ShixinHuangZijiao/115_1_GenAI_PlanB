@@ -1,6 +1,7 @@
 """Bounded Responses API agent; model chooses tools, Python verifies every result."""
 from collections import Counter
 import day_plan
+from routes import transfer_buffer
 from datetime import datetime, timedelta
 import json
 import math
@@ -245,7 +246,7 @@ def verify(plan, req, evidence, weather, previous):
             if not safe:issues.append(p["name"]+"：下雨或預報無法涵蓋戶外時段");continue
         candidates.append((s,e,p,raw))
     for s,e,p,raw in sorted(candidates,key=lambda x:(x[0],x[1])):
-        buffer=30 if accepted and req.get("adaptive_search") and p.get("district")!=evidence[accepted[-1]["place_id"]].get("district") else 15
+        buffer=transfer_buffer(req,evidence[accepted[-1]["place_id"]] if accepted else None,p)
         if accepted and _minutes(s)-_minutes(accepted[-1]["end"])<buffer:
             issues.append(p["name"]+f"：未保留{buffer}分鐘移動緩衝");continue
         if any(q["place_id"]==p["id"] for q in accepted):
@@ -349,7 +350,7 @@ def repair_live_plan(verified, req, evidence, weather, previous, fresh_avoid_ids
         for chosen,score in possibilities:
             extended.append((chosen,score))
             for x,y,row,q in pool:
-                buffer=30 if chosen and req.get("adaptive_search") and evidence[chosen[-1]["place_id"]].get("district")!=evidence[row["place_id"]].get("district") else 15
+                buffer=transfer_buffer(req,evidence[chosen[-1]["place_id"]] if chosen else None,evidence[row["place_id"]])
                 if chosen and x-_minutes(chosen[-1]["end"])<buffer:continue
                 extended.append((chosen+[row],score+q))
         possibilities=sorted(extended,key=lambda x:(-len(x[0]),-x[1],x[0][0]["start"] if x[0] else "99:99"))[:150]
@@ -448,7 +449,7 @@ def targeted_meal_repair(req,evidence,weather,previous,target_id,verified,target
     return None
 
 
-def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5,web_model=None,previous_names=(),progress=None,google_places_key=None,fresh_avoid_ids=(),refresh_google_ids=(),target_meal_id=None,target_avoid_brand=None,prior_independent=(),prior_meal_ids=()):
+def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5,web_model=None,previous_names=(),progress=None,google_places_key=None,fresh_avoid_ids=(),refresh_google_ids=(),target_meal_id=None,target_avoid_brand=None,prior_independent=(),prior_meal_ids=(),google_routes_key=None):
     trace=[]; calls=Counter(); seen=set(); evidence={}; weather=None; rounds=0
     tokens={"input":0,"output":0}; agent_rounds=0; web_rounds=0; retrieved=set()
     candidate_plan=None; forced=None; web_actions=0; live=None; live_notes=[]; req=None
@@ -459,6 +460,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
     # Raw Google values remain local to this request and are never model context.
     model_req={}
     def done(plan):
+        route_legs=[];route_calls=0;route_verified=None
         if dataset=="live" and req and live is not None:
             from live_data import candidate_fits
             # Include time-valid independent leisure candidates beyond the tool display limit.
@@ -504,6 +506,16 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                     plan["targeted_budget_suggestion"]=req["budget_per_person"]-remaining+min(too_expensive)
                 else:plan["targeted_failure_reason"]="替代餐廳未能符合完整行程的交通緩衝、費用或其他限制"
                 plan["unknowns"].append(plan["targeted_failure_reason"]+"；保留原計畫，不自動改掉其他行程。")
+        if dataset=="live" and req and google_routes_key and len(plan.get("itinerary",[]))>1 and (not target_meal_id or plan.get("targeted_replan_ok")):
+            from routes import audit_routes
+            if progress:progress("正在依交通方式核對實際路線耗時…")
+            def rebuild_route(q,old):
+                proposal={k:old.get(k) for k in SCHEMA["required"]}
+                checked=verify(proposal,q,evidence,weather,previous)
+                rebuilt,_=day_plan.build(q,evidence,weather,checked,previous,fresh_avoid_ids) if day_plan.slots(q) else repair_live_plan(checked,q,evidence,weather,previous,fresh_avoid_ids)
+                return rebuilt
+            plan,route_legs,route_calls,route_verified=audit_routes(google_routes_key,req,plan,evidence,rebuild_route,targeted=bool(target_meal_id))
+            trace.append({"name":"route_verification","status":"ok" if route_verified else "insufficient","arguments":{"mode":req["transport"]},"results":{"status":"ok" if route_verified else "insufficient","calls":route_calls,"verified_legs":sum(x["status"]=="ok" for x in route_legs),"leg_count":len(route_legs)}})
         if dataset=="live" and live_notes:
             plan["unknowns"]=list(dict.fromkeys(plan.get("unknowns",[])+live_notes))
         # Separate missing plan components from ordinary travel uncertainties.
@@ -521,6 +533,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         day_missing,day_gaps=day_plan.coverage(req,rows,evidence) if req else ([],[])
         required.extend(x for x in day_missing if x not in required)
         if day_gaps:required.append("長時間未安排行程")
+        if route_verified is False:required.append("交通路線未完成核對")
         plan["required_time_slots"]=[s[0] for s in day_plan.slots(req)] if req else []
         plan["unplanned_gaps"]=[{"start":a,"end":b} for a,b in day_gaps]
         if day_missing or day_gaps:plan["status"]="partial" if rows else "insufficient"
@@ -546,7 +559,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         plan["cross_districts"]=list(dict.fromkeys(p["district"] for p in cross))
         if plan.get("model_unresolved"):plan["unknowns"].extend("AI 提醒（尚未核實）："+x for x in plan["model_unresolved"])
         if failed:plan["unknowns"].append("部分即時來源查詢失敗；未找到不代表所有店家都不符合。")
-        return {"result":plan,"trace":trace,"model_calls":rounds,"agent_model_calls":agent_rounds,"web_model_calls":web_rounds,"tool_calls":sum(calls.values()),"tokens":tokens,"dataset":dataset,"web_actions":web_actions,"google_calls":google_calls,"google_evidence":list(google_pool.values()),"leisure_evidence":[p for p in evidence.values() if p.get("category") in ("室內休閒","戶外休閒") and not google_row(p)],"independent_evidence":[p for p in evidence.values() if p.get("category") and not google_row(p)],"independent_leisure_candidates":[p for p in (live or {}).get("places",[]) if p.get("category") in ("室內休閒","戶外休閒")]}
+        return {"result":plan,"trace":trace,"model_calls":rounds,"agent_model_calls":agent_rounds,"web_model_calls":web_rounds,"tool_calls":sum(calls.values()),"tokens":tokens,"dataset":dataset,"web_actions":web_actions,"google_calls":google_calls,"route_calls":route_calls,"route_legs":route_legs,"route_verified":route_verified,"google_evidence":list(google_pool.values()),"leisure_evidence":[p for p in evidence.values() if p.get("category") in ("室內休閒","戶外休閒") and not google_row(p)],"independent_evidence":[p for p in evidence.values() if p.get("category") and not google_row(p)],"independent_leisure_candidates":[p for p in (live or {}).get("places",[]) if p.get("category") in ("室內休閒","戶外休閒")]}
     try: req=validate_request(request,dataset)
     except (ValueError,TypeError,KeyError) as ex:return done(empty("輸入超出範圍或格式錯誤："+str(ex)))
     model_req={**req,"exclude_ids":[i for i in req["exclude_ids"] if not is_google_id(i)]}
