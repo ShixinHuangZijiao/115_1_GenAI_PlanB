@@ -1,5 +1,13 @@
 # Plan B｜AI 外出行程應變代理人
 
+## 最新正式版（2026-12-30 17:42）
+
+正式程式基準 `25e427d`（含合併 PR #2 的 `02cc0d0`）；[公開部署](https://shixin-plan-b-agent.streamlit.app/) 已確認載入。完整離線回歸 **204/204 通過**；另外實際操作即時網站驗證步行、汽車、大眾運輸、雨天重排、單餐替換保留其他時段及汽車停車低預算。這些為新增回歸及雲端抽樣證據，不等於教師原八情境逐項以此版重新驗收，也不等於所有輸入都成功。詳見[驗收表](期末驗收表.md)。
+
+**實際架構**：Agent 先選擇 `get_weather`、`search_places`、`search_parking` 白名單工具；工具內查 Open-Meteo、Google Places API (New)、OpenAI hosted web search／公開官方來源；後端核對並初步排程，Google Routes API 再依選定交通方式核對相鄰站點的估計交通時間。不新增 Agent 自由調用的 Routes 工具；它是後端確定性驗證。Routes 原始資料不傳模型或永久保存、詳細路段不匯出。
+
+**上限**：每連線預設20次有效規劃／全程重排／單餐替換共用；每任務 Agent 5、白名單工具4、搜尋模型9、模型合計14、Google Places 6、Google Routes HTTP請求8；全程路線重新排程循環最多3輪。單餐替換則在共享8次路線額度內改試符合原條件的候選，重用相同路段查詢，無合適者保留原畫面。兩種 Google API 各自計數，實際費用和供應商配額另計。OpenAI 專案後台上限尚未核對。
+
 目前狀態（2026-12-30）：公開 GitHub／Streamlit 已部署。即時模式支援主要三行政區及使用者允許的鄰區，臺灣日期今日至後7天；固定驗收／快照仍為2天。網站已依使用者最新指示恢復每連線預設20次規劃／全程重排／單餐替換共用上限（SESSION_PLAN_LIMIT 可配置），保留測試碼、用量紀錄與單任務防無限迴圈（最多14模型、4工具、Google6）。教師說明書第9節另要求公開 App 提問上限及 OpenAI 專案用量上限：本站提問上限已恢復；OpenAI 後台實際專案上限尚未確認，不宣稱完整符合。詳見各版 [期末驗收表](期末驗收表.md)，19d175d、f985518 及 fb489ad 已取得新版本正式真實測試證據，仍不是新版八項全通過。
 
 歷史驗收（2026-12-29，舊版教師情境）：公開 GitHub 與 Streamlit 已部署，已用真實 OpenAI API 執行固定合成資料的驗收。依 SPEC 第 6 節逐項實際結果見 [期末驗收表](期末驗收表.md)，其中 #4 修正前未完整通過，修正後離線通過，21:43–21:44 雲端真實模型複驗完成（戶外 L1 下雨後改室內 L2，A 地點與時間保持；首次未取得休閒工具結果也保留在驗收表）；#7 只有離線防護測試，#8 已於 21:50–21:53 在全新獨立、未登入組員 Streamlit 帳號的 Chrome 完成授權及三次實際 OpenAI 任務（初始 A320、客滿重排 B350、預算100查無方案；累計6模型，3/20規劃，Google 0 次）；教師可用私下提供之測試碼，不需要登入組員帳號。Google Places 已有實際連線／搜尋，但所有即時娛樂等擴充情境不宣稱完成。固定合成資料不是真實店家、天氣或空位。
@@ -17,21 +25,21 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
-雲端部署時入口為 app.py。管理者於 Secrets 設定 OPENAI_API_KEY、OPENAI_MODEL、SMOKE_TEST_TOKEN；選用 Google 才另設 GOOGLE_PLACES_API_KEY。不要提交任何真實金鑰。`.env`、`.streamlit/secrets.toml` 已忽略且未追蹤；驗收時檢視 HEAD 常見金鑰格式，未見可信真實金鑰。通過測試碼且按下規劃／重排才呼叫 API。
+雲端部署時入口為 app.py。管理者於 Secrets 設定 OPENAI_API_KEY、OPENAI_MODEL、SMOKE_TEST_TOKEN；選用 Google Places 及 Google Routes 分別設 GOOGLE_PLACES_API_KEY、GOOGLE_ROUTES_API_KEY（兩個金鑰的啟用和配額分開核對）。不要提交任何真實金鑰。`.env`、`.streamlit/secrets.toml` 已忽略且未追蹤；驗收時檢視 HEAD 常見金鑰格式，未見可信真實金鑰。通過測試碼且按下規劃／重排才呼叫 API。
 
 ## 限制
 即時資料搜尋不等於即時訂位、保證營業或即時停車空位。主要三行政區、經同意的鄰區及即時模式今日至後7天是目前範圍；固定驗收與快照仍維持2天。
 ## 成本
-即時模式依餐飲、休閒、停車獨立提出搜尋請求（最多九次分階段搜尋模型請求及五次 Agent 請求）；hosted web search 的實際動作數另記錄，服務端工具限制不視為絕對費用上限。仍需測試碼；網站每連線規劃／全程重排／單餐替換共用預設20次（SESSION_PLAN_LIMIT 可配置），僅有效並進入任務的請求才計次。其他累計模型、Google、全程序次數不設獨立阻擋，保留單次任務上限。搜尋工具及 Google Places 另有費用或平台配額；不保證固定美元上限。管理者需控制 API 專案預算及配額。
+即時模式依餐飲、休閒、停車獨立提出搜尋請求（最多九次分階段搜尋模型請求及五次 Agent 請求）；hosted web search 的實際動作數另記錄，服務端工具限制不視為絕對費用上限。仍需測試碼；網站每連線規劃／全程重排／單餐替換共用預設20次（SESSION_PLAN_LIMIT 可配置），僅有效並進入任務的請求才計次。其他累計模型、Google、全程序次數不設獨立阻擋，保留單次任務上限。搜尋工具、Google Places 與 Google Routes 另有費用或平台配額；不保證固定美元上限。管理者需控制 API 專案預算及配額。
 
 **範例成本（非部署模型身分，也非實際帳單）**：以官方 [GPT-4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini) 公布的示例價格 US$0.40/百萬輸入 token、US$1.60/百萬輸出 token 計（該模型已標示 deprecated；不因此變更實際設定）。
-- 公式：輸入 token ÷ 1,000,000 × 輸入單價 + 輸出 token ÷ 1,000,000 × 輸出單價。實際選用模型依 [OpenAI 官方定價](https://developers.openai.com/api/docs/pricing) 帶入，另外加 hosted web search 與 Google Places 的實際收費。
+- 公式：輸入 token ÷ 1,000,000 × 輸入單價 + 輸出 token ÷ 1,000,000 × 輸出單價。實際選用模型依 [OpenAI 官方定價](https://developers.openai.com/api/docs/pricing) 帶入，另外加 hosted web search、Google Places 與 Google Routes 的實際收費。
 - 教師情境 #1 固定驗收：輸入 2,978、輸出 191 → US$0.0011912 + US$0.0003056 = 約 US$0.00150。
 - 教師情境 #2 固定驗收：輸入 8,492、輸出 404 → US$0.0033968 + US$0.0006464 = 約 US$0.00404。
 - 兩次為固定合成模式，沒有 web search 或 Google 額外查詢。即時模式須另按網路搜尋實際動作數及 Maps SKU/欄位核算，不將示例價格當實際帳單。
 
 ## 目前驗證
-本機以 `python -B -m unittest discover -q` 進行離線回歸，教師凍結版 142/142 通過；另有當日已部署版真實模型的合成資料驗收，兩種證據分列，不將離線替身冒稱真實 API。
+本機以 `python -B -m unittest discover -q` 進行離線回歸，最新正式程式 204/204 通過（歷史教師凍結版 142/142）；另有當日已部署版真實模型的合成資料驗收，兩種證據分列，不將離線替身冒稱真實 API。
 
 ## 雲端基礎版
 https://shixin-plan-b-agent.streamlit.app/ 已於 2026-12-29 建置，公開及可搜尋；Python 3.14.11、套件安裝成功。已執行真實 OpenAI API 的固定資料測試；管理者需在 Secrets 設定 OPENAI_API_KEY、OPENAI_MODEL、SMOKE_TEST_TOKEN。測試碼不公開，授權後可持續使用；測完移除測試金鑰。
@@ -124,3 +132,8 @@ https://shixin-plan-b-agent.streamlit.app/ 已於 2026-12-29 建置，公開及�
 
 ### 恢復每連線提問上限（2026-12-30）
 f985518 曾依使用者要求移除本站累計限額；因教師第9節要求公開 App 提問上限，使用者指示恢復原每連線預設20次共用規劃／重排／單餐更換門檻。仍保留用量顯示與每任務防無限迴圈，無效輸入及未授權不扣次數。不恢復舊程序200全局限制；OpenAI 後台用量設定未改動且尚未確認。
+
+## 正式路線與停車回歸補充（2026-12-30）
+- 同區至少15分鐘、跨區至少30分鐘為保守緩衝；Routes 實際回傳耗時向上取整後加5分鐘，與原緩衝取較大者。不足則重建並再次核對；已知不可行路段不接受，無資料顯示未核對。只核對相鄰地點，不含出發點、末站回程、停車接駁或即時塞車；大眾運輸以指定出發日期時間估算。
+- 雨天排除戶外景點；室內外類別根據來源及地點類型核對。固定時間調整先保留仍可行地點與時段。汽車停車以明確小型車／小客車費率、計價單位及停留區間計算；機車專用場或車種不明者不計入候選，無合格場所顯示缺少停車，不虛構價格或空位。
+- 路線細節、使用限制、啟用方法見 [ROUTES_REVIEW.md](ROUTES_REVIEW.md)；歷史章節中「未接路線 API」僅指當時版本。
