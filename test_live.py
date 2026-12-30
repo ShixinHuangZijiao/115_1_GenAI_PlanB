@@ -21,12 +21,22 @@ def search_response(rows=(),parking=(),sources=SOURCES):
     items=[dict(type="web_search_call",action=dict(sources=[dict(url=u,title=t) for u,t in sources.items()]))]
     return SimpleNamespace(output=items,output_text=json.dumps(dict(places=list(rows),parking=list(parking)),ensure_ascii=False),status="completed",usage=SimpleNamespace(input_tokens=100,output_tokens=50))
 def parking(**kwargs):
-    return venue(name="測試停車",address="臺北市文山區測試路5號",hourly=20,unit_minutes=30,uniform_rate=True,price_evidence="全日每小時20元",windows=[dict(start="00:00",end="24:00",last_entry="24:00")])|kwargs
+    return venue(name="測試停車",address="臺北市文山區測試路5號",hourly=20,unit_minutes=30,uniform_rate=True,price_evidence="小型車全日每小時20元",windows=[dict(start="00:00",end="24:00",last_entry="24:00")])|kwargs
 class TestLive(unittest.TestCase):
     def setUp(self):
         # Never perform a live network lookup in unit tests.
         self.official=patch("official_live.discover_official",return_value={"status":"not_applicable","places":[],"sources":{},"retrieved_at":"stamp"})
         self.official.start();self.addCleanup(self.official.stop)
+    def test_car_parking_rejects_motorcycle_only_and_unverified_rate(self):
+        q=request(transport="汽車",parking_budget=300)
+        motor=parking(name="行一機車臨時平面停車場",hourly=10,price_evidence="小型車欄位為空，該場僅見機車費率：計時10元。此筆不符合小型車條件，不能視為汽車停車候選。")
+        generic=parking(name="一般停車場",hourly=10,price_evidence="每小時10元")
+        wrong_rate=parking(name="汽機車混合停車場",hourly=10,price_evidence="小型車每小時40元；機車每小時10元")
+        car=parking(name="汽機車混合停車場",hourly=40,price_evidence="小型車：計時40元/時，停車全程以半小時計。機車每小時10元")
+        _,bad=parse_results({"parking":[motor,generic,wrong_rate]},SOURCES,q,"stamp")
+        self.assertEqual(bad,[])
+        _,ok=parse_results({"parking":[car]},SOURCES,q,"stamp")
+        self.assertEqual(len(ok),1);self.assertEqual(ok[0]["estimated_total_fee"],120)
     def test_web_landmark_indoor_mislabel_is_corrected(self):
         v=venue(name="自由廣場牌樓",category="室內休閒",indoor=True)
         rows,_=parse_results({"places":[v]},SOURCES,request(adaptive_search=True),"stamp")

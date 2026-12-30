@@ -111,6 +111,21 @@ def verified_windows(windows,evidence):
     if re.search(r"(當日|本日|指定日期|該日).{0,35}(非.{0,8}開放日|休館|公休|關閉|不營業)|不建議直接前往",evidence):return []
     return windows
 
+def car_parking_rate_verified(name,basis,hourly,unit):
+    """Require an explicit, matching passenger-car tariff, never motorcycle-only evidence."""
+    car=r"小型車|小客車|汽車|四輪"
+    if re.search(r"機車",name) and not re.search(car+r"|汽機車",name):return False
+    if re.search(r"(?:小型車|小客車|汽車|四輪).{0,12}(?:欄位為空|欄位空|沒有費率|無費率|不適用|未提供|不開放|不符合)|不符合(?:小型車|小客車|汽車)|不能視為(?:小型車|小客車|汽車)|僅(?:見|供|限)機車|只(?:見|供|限)機車",basis):return False
+    def amount(v):return r"(?<![\d.])"+re.escape(f"{v:g}")+r"(?:\.0+)?(?![\d.])"
+    for clause in re.split(r"[；;。\n，,]",basis):
+        if not re.search(car,clause) or "機車" in clause:continue
+        if re.search(r"未知|未核|不明|不適用|不收汽車|無汽車|無小型車",clause):continue
+        perhour=amount(hourly)
+        perhalf=amount(hourly/2)
+        if re.search(r"(?:每小時|每小時收費|時費).{0,12}"+perhour+r"\s*元|"+perhour+r"\s*元\s*(?:[/／]\s*(?:小時|時)|每小時|每時)",clause):return True
+        if unit==30 and re.search(r"(?:每半小時|每30\s*分鐘|每30\s*分).{0,12}"+perhalf+r"\s*元|"+perhalf+r"\s*元\s*[/／]\s*(?:半小時|30\s*分鐘)",clause):return True
+    return False
+
 def parse_results(raw,sources,req,stamp,diag=None):
     """Accept only public URLs returned by the search tool and appropriately typed fields.
     Prices and dated opening windows are search-extracted estimates, not guaranteed facts."""
@@ -172,6 +187,7 @@ def parse_results(raw,sources,req,stamp,diag=None):
                 unit=r.get("unit_minutes")
                 # Only uniform rates covering the entire requested interval; hourly/half-hour.
                 if hourly is None or type(unit) is not int or unit not in (30,60) or r.get("uniform_rate") is not True:count("停車費率不足");continue
+                if not car_parking_rate_verified(name,common["price_basis"],hourly,unit):count("汽車車種或費率未核對");continue
                 a,b=_minutes(req["start_time"]),_minutes(req["end_time"])
                 if not any(clock(w[0])<=a<b<=clock(w[1],True) for w in windows):continue
                 fee=math.ceil(math.ceil((b-a)/unit)*hourly*unit/60)
@@ -232,7 +248,7 @@ def fetch_public_web(client,model,req,previous_names=(),category="餐飲"):
     if req.get("exclude_names"):query["exclude_places"]=req["exclude_names"]
     schema_places='{"places":[{"name":"","address":"","category":"餐飲","indoor":true,"date":"YYYY-MM-DD","source_url":"","hours_source_url":"","hours_evidence":"","windows":[{"start":"18:00","end":"21:00","last_entry":"20:00"}],"price_source_url":"","price":null,"price_evidence":"","type_source_url":"","type_evidence":"","fee_unit":null,"fee_rate":null,"fee_extra":0,"fee_scope":null,"fee_date":null,"activity_minutes":null,"session_date":null,"session_start":null,"session_end":null,"session_source_url":null,"session_evidence":""}],"parking":[]}'
     schema_park='{"places":[],"parking":[{"name":"","address":"","date":"YYYY-MM-DD","source_url":"","hours_source_url":"","hours_evidence":"","windows":[{"start":"00:00","end":"24:00","last_entry":"24:00"}],"price_source_url":"","hourly":null,"unit_minutes":null,"uniform_rate":false,"price_evidence":""}]}'
-    scope={"餐飲":"只查實際餐廳！不要搜尋景點或停車場。至少找 4 家符合每人預算的不同平價餐廳，優先有公開完整主餐價格與官方分店營業時間的連鎖或獨立餐廳（牛肉麵、丼飯、拉麵、咖哩、平價火鍋等），避免高價餐酒館及無菜單餐廳。針對每家查一份適用指定時段的完整主餐（並明確列出名稱與單價）、必要服務費、營業時段。絕不能用低消、平均消費、下午茶、飲料、沙拉或加購組合替代主餐價格；不確定就 null。即使價格不明仍回傳地點名稱及地址、可核對來源。category 一律餐飲。","休閒":"只查休閒景點，不要查餐廳或停車。優先查詢指定結束時間之前仍營業的具體室內景點、展覽、書店、遊樂場、電影場所、商場；地下街僅為備援，搜尋具體機構的官方營業時間；晚間行程不要回傳下午休館的博物館。若商場/書店一般公共區免門票，需查公開入場證據，不包含購物或付費設施。沒有明確門票資料時，查證其商場／書店身份，系統可另作不購物的條件式預算估算；請勿把商品售價當門票，也不要猜免費。若費用來源不足但時間明確，仍列候選並標註價格未知。如需求與天氣允許也可回傳戶外。category 填室內休閒或戶外休閒。提供門票或明確免費證據。","停車":"只查汽車停車場的官方費率與營運時段，勿查餐廳或景點。費率若非整段一致不可聲稱 uniform_rate；未明示計費單位填 null。"}[category]
+    scope={"餐飲":"只查實際餐廳！不要搜尋景點或停車場。至少找 4 家符合每人預算的不同平價餐廳，優先有公開完整主餐價格與官方分店營業時間的連鎖或獨立餐廳（牛肉麵、丼飯、拉麵、咖哩、平價火鍋等），避免高價餐酒館及無菜單餐廳。針對每家查一份適用指定時段的完整主餐（並明確列出名稱與單價）、必要服務費、營業時段。絕不能用低消、平均消費、下午茶、飲料、沙拉或加購組合替代主餐價格；不確定就 null。即使價格不明仍回傳地點名稱及地址、可核對來源。category 一律餐飲。","休閒":"只查休閒景點，不要查餐廳或停車。優先查詢指定結束時間之前仍營業的具體室內景點、展覽、書店、遊樂場、電影場所、商場；地下街僅為備援，搜尋具體機構的官方營業時間；晚間行程不要回傳下午休館的博物館。若商場/書店一般公共區免門票，需查公開入場證據，不包含購物或付費設施。沒有明確門票資料時，查證其商場／書店身份，系統可另作不購物的條件式預算估算；請勿把商品售價當門票，也不要猜免費。若費用來源不足但時間明確，仍列候選並標註價格未知。如需求與天氣允許也可回傳戶外。category 填室內休閒或戶外休閒。提供門票或明確免費證據。","停車":"只查可停小型汽車的官方費率與營運時段；排除機車專用、汽車欄位空白或車種不明的停車場。price_evidence 必須逐字包含小型車／汽車每小時或每半小時的明確費率，不能使用機車費率。勿查餐廳或景點。費率若非整段一致不可聲稱 uniform_rate；未明示計費單位填 null。"}[category]
     if targets and category=="休閒":scope=scope.replace("優先查詢指定結束時間之前仍營業的","分別查白天與晚間時段的").replace("晚間行程不要回傳下午休館的博物館。","白天可安排下午休館的博物館，晚間安排仍營業的不同景點。")
     if category=="餐飲":scope+=" 若有 meal_preferences 須分午餐/晚餐找到指定菜系，通用適用未指定餐別。type_evidence 與 type_source_url 填店家主要菜系分類或明確主打料理的公開來源原文，不可把混合餐廳單一日式、韓式等附帶品項當成餐廳主要菜系；指定菜名須在店名或 有對應主餐價格的菜單證據中明示。不確定菜系不要猜；不得用不相符料理。"
     if category=="休閒":
