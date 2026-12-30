@@ -163,8 +163,8 @@ def display_plan(answer,request,compact=False):
                 end_min=time.fromisoformat(prev_end)
                 gap=(start_min.hour*60+start_min.minute)-(end_min.hour*60+end_min.minute)
                 if gap>=0:
-                    st.markdown(ui.move_gap(gap,request["transport"]),unsafe_allow_html=True)
                     leg=route_legs[j-1] if j-1<len(route_legs) else {}
+                    st.markdown(ui.move_gap(gap,request["transport"],leg),unsafe_allow_html=True)
                     if leg.get("status")=="ok":
                         st.caption(f"Google Maps 路線預估：{leg['minutes']} 分鐘、{leg['distance_meters']/1000:.1f} 公里；已保留 {gap} 分鐘。實際路況仍可能變動。")
                     elif answer["dataset"]=="live":

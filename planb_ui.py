@@ -78,7 +78,9 @@ def stop_head(index, name, category, address, start, end, cost, compact=False, b
     label=meal_label if meal_label in ("午餐","晚餐") else category
     return f"""<article class="pb-stop {'pb-stop-compact' if compact else ''} {cls}"><div class="pb-stop-time"><span class="pb-stop-index">{index:02d}</span><span class="pb-time-range">{e(start)}<small>– {e(end)}</small></span></div><div class="pb-stop-info"><div class="pb-category">{e(icons.get(category,'•'))} {e(label or "行程")}</div><h3>{e(name)}</h3><p>{e(address or "地址待確認")}</p></div><div class="pb-stop-price"><span>{cost_display}</span><small>{cost_desc}</small></div></article>"""
 
-def move_gap(gap, transport):
+def move_gap(gap, transport, leg=None):
+    if leg and leg.get("status")=="ok":
+        return f'<div class="pb-leg"><span class="pb-leg-icon">↘</span><span>預留 {e(gap)} 分鐘移動與休息</span><small>{e(transport)}路線已核對，預估 {e(leg["minutes"])} 分鐘</small></div>'
     if gap>=60:return f'<div class="pb-leg"><span class="pb-leg-icon">◷</span><span>尚未安排／自由時間 {e(gap)} 分鐘</span><small>含休息及可能移動，並非交通耗時</small></div>'
     return f'<div class="pb-leg"><span class="pb-leg-icon">↘</span><span>預留 {e(gap)} 分鐘移動與休息</span><small>{e(transport)}實際路程未估算，請開啟地圖</small></div>'
 

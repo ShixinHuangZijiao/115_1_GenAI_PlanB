@@ -52,6 +52,52 @@ class ExactTargetTests(unittest.TestCase):
     def test_verified_180_replaces_only_lunch(self):
         r,old=self.run_case(180);p=r["result"]
         self.assertTrue(p["targeted_replan_ok"],p);self.assertEqual(p["itinerary"][1:],old["itinerary"][1:]);self.assertEqual(p["itinerary"][0]["estimated_cost_per_person"],180)
+    def test_route_failure_retries_another_restaurant_and_preserves_prior(self):
+        from routes import ENDPOINT
+        q,old,a,b,new,refresh,raw_by_id=self.fixture(120)
+        second=raw_place(6,"合成日式第二候選",typ="japanese_restaurant",lo=180,hi=180,address="臺北市中正區虛構路6號")
+        f=RouteFake()
+        def details(url,**kw):
+            return SimpleNamespace(status_code=200,json=lambda:raw_by_id[url.rsplit("/",1)[1]])
+        def post(url,**kw):
+            if url==ENDPOINT:
+                origin=kw["json"]["origin"].get("placeId")
+                mins=90 if origin==new["id"] else 5
+                return SimpleNamespace(status_code=200,json=lambda:{"routes":[{"duration":str(mins*60)+"s","distanceMeters":1000}]})
+            return fake_http([new,second])
+        with patch("httpx.post",side_effect=post),patch("httpx.get",side_effect=details):
+            r=run_agent(f,"mock",q,dataset="live",round_budget=14,google_places_key=FAKE_KEY,google_routes_key="MOCK",previous=old,refresh_google_ids=refresh,target_meal_id=a["id"],prior_meal_ids=[a["id"],b["id"]])
+        self.assertTrue(r["result"]["targeted_replan_ok"],r["result"])
+        self.assertEqual(r["result"]["targeted_route_attempts"],2)
+        self.assertEqual(r["result"]["itinerary"][0]["estimated_cost_per_person"],180)
+        self.assertEqual(r["result"]["itinerary"][1:],old["itinerary"][1:])
+        self.assertEqual(r["route_calls"],4)
+        self.assertTrue(r["route_verified"])
+    def test_streamlit_lunch_route_retries_second_preserves_time_and_budget(self):
+        from routes import ENDPOINT
+        q,old,a,b,new,refresh,raw_by_id=self.fixture(120)
+        second=raw_place(6,"合成日式第二候選",typ="japanese_restaurant",lo=180,hi=180,address="臺北市中正區虛構路6號")
+        old_req=q|{"meal_preferences":{},"exclude_ids":[],"event":"無"}
+        google=[normalize(x,old_req,["中正區"],"餐飲" if i<2 else "休閒") for i,x in enumerate(raw_by_id.values())]
+        old_answer={"result":old,"trace":[],"model_calls":0,"tool_calls":0,"tokens":{"input":0,"output":0},"dataset":"live","web_actions":0,"google_calls":0,"google_evidence":google}
+        f=RouteFake()
+        def details(url,**kw):return SimpleNamespace(status_code=200,json=lambda:raw_by_id[url.rsplit("/",1)[1]])
+        def post(url,**kw):
+            if url==ENDPOINT:
+                mins=90 if kw["json"]["origin"].get("placeId")==new["id"] else 5
+                return SimpleNamespace(status_code=200,json=lambda:{"routes":[{"duration":str(mins*60)+"s","distanceMeters":1000}]})
+            return fake_http([new,second])
+        with patch.dict(os.environ,ENV|{"GOOGLE_ROUTES_API_KEY":"MOCK"}),patch.dict(sys.modules,{"openai":SimpleNamespace(OpenAI=lambda **kw:f)}),patch("httpx.post",side_effect=post),patch("httpx.get",side_effect=details):
+            app=init();app.session_state["active_answer"]=old_answer;app.session_state["active_request"]=old_req;app.run()
+            widget(app.text_input,"想更換哪一餐？").set_value("我午餐想換成日式料理，其他行程保持不變。");widget(app.button,"只更新這一餐").click().run(timeout=20)
+        self.assertFalse(app.exception)
+        result=app.session_state["active_answer"]["result"]
+        self.assertTrue(result["targeted_replan_ok"],result)
+        self.assertEqual(result["itinerary"][1:],old["itinerary"][1:])
+        self.assertEqual((result["itinerary"][0]["start"],result["itinerary"][0]["end"]),("12:30","14:00"))
+        self.assertEqual(result["itinerary"][0]["estimated_cost_per_person"],180)
+        self.assertEqual(app.session_state["route_calls"],4)
+        self.assertEqual(app.session_state["plan_requests"],1)
     def test_prior_refresh_failure_distinguished(self):
         r,old=self.run_case(180,True);p=r["result"]
         self.assertFalse(p["targeted_replan_ok"]);self.assertIn("原地點",p["targeted_failure_reason"]);self.assertIn(old["itinerary"][2]["place_id"],p["targeted_unverified_prior"])
