@@ -1,5 +1,4 @@
-"""Plan B Streamlit app; real model requests gated by administrator test token."""
-import hmac
+"""Plan B Streamlit app; public access with per-session and task limits."""
 import re
 import os
 from pathlib import Path
@@ -23,7 +22,7 @@ def setting(name):
     try:return str(st.secrets.get(name,""))
     except Exception:return ""
 
-key,model,token=setting("OPENAI_API_KEY"),setting("OPENAI_MODEL"),setting("SMOKE_TEST_TOKEN")
+key,model=setting("OPENAI_API_KEY"),setting("OPENAI_MODEL")
 google_key=setting("GOOGLE_PLACES_API_KEY")
 routes_key=setting("GOOGLE_ROUTES_API_KEY")
 try:session_limit=max(1,min(100,int(setting("SESSION_PLAN_LIMIT") or "20")))
@@ -33,11 +32,9 @@ st.session_state.setdefault("google_calls",0)
 st.session_state.setdefault("route_calls",0)
 if routes_key:st.sidebar.caption(f"Google Routes 路線查詢：{st.session_state.route_calls} 次（每次規劃最多 8 次）")
 permit_plan=st.session_state.plan_requests<session_limit
-provided=st.sidebar.text_input("管理者測試碼",type="password")
-authorized=bool(key and model and token and provided and hmac.compare_digest(provided.encode(),token.encode()))
-if not key or not model or not token:st.warning("尚未設定 API 測試環境，請管理者設定 Secrets。")
-elif not authorized:st.info("開啟側欄，輸入原先設定的測試碼即可開始規劃；未輸入不會消耗 API。")
-st.sidebar.caption("測試碼授權後可規劃與重排；建立新行程、全程重排與單餐替換，共用每次連線的規劃次數上限。")
+authorized=bool(key and model)
+if not authorized:st.warning("尚未設定 API 環境，請管理者設定 Secrets。")
+st.sidebar.caption("公開驗收免測試碼；建立新行程、全程重排與單餐替換，共用每次連線的規劃次數上限。")
 st.session_state.setdefault("model_calls",0)
 st.session_state.setdefault("replans",0)
 calls_display=st.sidebar.empty()

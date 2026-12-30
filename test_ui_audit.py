@@ -9,10 +9,10 @@ from test_google_places import raw_place,fake_http,FAKE_KEY
 from tools import TAIPEI
 from datetime import datetime
 
-ENV={"OPENAI_API_KEY":"fake-test-key","OPENAI_MODEL":"fake-test-model","SMOKE_TEST_TOKEN":"fake-test-token","GOOGLE_PLACES_API_KEY":FAKE_KEY,"SESSION_PLAN_LIMIT":"20"}
+ENV={"OPENAI_API_KEY":"fake-test-key","OPENAI_MODEL":"fake-test-model","GOOGLE_PLACES_API_KEY":FAKE_KEY,"SESSION_PLAN_LIMIT":"20"}
 def widget(collection,label):return next(w for w in collection if w.label==label)
 def init():
-    a=AppTest.from_file("app.py").run();a.text_input[0].set_value("fake-test-token").run();return a
+    a=AppTest.from_file("app.py").run();return a
 
 class UIAudit(unittest.TestCase):
  def test_exact_user_natural_phrase_click_with_full_live_fixture(self):
@@ -43,7 +43,7 @@ class UIAudit(unittest.TestCase):
         self.assertEqual(len(new),4);self.assertNotEqual(new[0]["place_id"],old[0]["place_id"]);self.assertEqual(new[1:],old[1:]);self.assertEqual(a.session_state["active_request"]["meal_preferences"]["午餐"],["韓式料理"])
         self.assertTrue(any("其他 3 個停留點" in x.value for x in a.success));self.assertEqual(google.call_count,4)
         self.assertEqual(a.session_state["plan_requests"],old_count+1);self.assertTrue(all(widget(a.button,label).disabled for label in ("開始規劃","更新我的行程","只更新這一餐")))
- def test_configurable_session_limit_invalid_and_unauthorized_not_charged(self):
+ def test_configurable_session_limit_invalid_and_missing_key_not_charged(self):
     fake=Fake([places(),final([item()])])
     with patch.dict(os.environ,ENV|{"SESSION_PLAN_LIMIT":"1"}),patch.dict(sys.modules,{"openai":SimpleNamespace(OpenAI=lambda **kw:fake)}):
         a=init();a.radio[0].set_value("demo").run();widget(a.time_input,"開始").set_value(time(20));widget(a.time_input,"結束").set_value(time(19));widget(a.button,"開始規劃").click().run()
@@ -52,7 +52,8 @@ class UIAudit(unittest.TestCase):
         self.assertFalse(a.exception);self.assertEqual(a.session_state["plan_requests"],1);self.assertEqual(len(fake.requests),2)
         self.assertTrue(widget(a.button,"開始規劃").disabled);self.assertTrue(widget(a.button,"更新我的行程").disabled)
         a.session_state["plan_requests"]=0;a.run();self.assertFalse(widget(a.button,"更新我的行程").disabled)
-        a.text_input[0].set_value("").run();self.assertTrue(widget(a.button,"開始規劃").disabled);self.assertTrue(widget(a.button,"更新我的行程").disabled)
+        with patch.dict(os.environ,{"OPENAI_API_KEY":""}):
+            a.run();self.assertTrue(widget(a.button,"開始規劃").disabled);self.assertTrue(widget(a.button,"更新我的行程").disabled)
         self.assertEqual(a.session_state["plan_requests"],0);self.assertEqual(len(fake.requests),2)
 
  def test_default_limit_twenty_when_unconfigured(self):
