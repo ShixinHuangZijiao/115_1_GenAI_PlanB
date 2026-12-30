@@ -1,7 +1,7 @@
 # SPEC｜Plan B：AI 外出行程應變代理人
 
 版本：v1.0（2026-12-29 核可基準）／2026-12-30 實作修訂（路線、重排與停車檢核；不冒稱另獲老師核可）｜課程：生成式 AI 應用開發
-組別／組員：待組內確認｜老師核可：2026-12-29（依組員回報審核完成）
+組員：曹臣緯、陳彥臣、陳仕媞（依組員已填簡報）｜老師核可：2026-12-29（依組員回報審核完成）
 
 ## 1 一句話說明
 
@@ -72,14 +72,14 @@ Agent Function Calling 階段工具總數最多 4 次、Responses 最多 5 次�
 
 ## 5 分工
 
-組員及人數尚未確定，以下為待組內確認的模組分工；同一人可負責多個模組，不虛填姓名。
+依組員已填寫的簡報分工如下；實際報告由各組員說明自己負責的模組、輸入、輸出及 API。
 
-| 角色 | 工作範圍 | 交付 |
+| 組員 | 模組及比重 | 工作範圍與交付 |
 |---|---|---|
-| A | 資料來源、欄位正規化、查詢工具及限制 | data/、tools.py |
-| B | OpenAI Function Calling、Agent 迴圈、重複與上限檢查 | agent.py、驗證函式 |
-| C | Streamlit 操作畫面、前後方案比較、雲端部署與文件 | app.py、README.md、requirements.txt |
-| 全組 | SPEC、驗收情境、各自 AI 使用紀錄與簡報講解 | SPEC.md、questions.json、期末驗收表.md、AI使用紀錄.md |
+| 曹臣緯 | Agent 核心 40% | 需求理解、工具選擇及參數驗證、行程排程、事件重排與防錯機制；agent.py、day_plan.py、routes.py |
+| 陳彥臣 | 資料查詢 30% | Google Places、氣象與停車查詢、營業時間、費用、來源和候選資料核對；tools.py、google_places.py、live_data.py、data/ |
+| 陳仕媞 | 介面與驗收 30% | Streamlit 介面、雲端部署、驗收測試、技術文件與操作示範；app.py、README.md、requirements.txt、期末驗收表.md |
+| 全組 | SPEC、驗收與報告 | SPEC.md、questions.json、AI使用紀錄.md、簡報與講解 |
 
 ## 6 驗收情境
 
