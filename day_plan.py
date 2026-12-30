@@ -233,6 +233,16 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=Non
     free=requested_free_windows(req)
     allowed={req["district"]}|(set(NEARBY_DISTRICTS.get(req["district"],())) if req.get("allow_nearby") else set())
     prior={x["place_id"]:x for x in (previous or {}).get("itinerary",[])}
+    prior_order=list(prior)
+    prior_pairs=set(zip(prior_order,prior_order[1:]))
+    from meal_style import meal_label
+    def role_retained(row):
+        old_row=prior.get(row["place_id"])
+        return bool(old_row and evidence[row["place_id"]].get("category")=="餐飲"
+                    and meal_label(row["start"],row["end"])==meal_label(old_row["start"],old_row["end"]))
+    def known_pair(a,b):
+        duration=req.get("_route_buffers",{}).get((a,b))
+        return duration is not None and duration<1441
     old={x["place_id"]:x for x in verified.get("itinerary",[])}
     states=[([],0,0,0)]
     slot_options=[]
@@ -257,6 +267,10 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=Non
                     if pc=="戶外休閒" and not weather_covers(weather,req["date"],hh(a),hh(b)):continue
                     row={"place_id":p["id"],"start":hh(a),"end":hh(b),"estimated_cost_per_person":price,"source_ids":p["source_ids"]}
                     q=(15 if p.get("district")==req["district"] else 0)+(12 if cat=="餐飲" and price is not None else 0)+(70 if p["id"] in prior else 0)+(3 if p["id"] in old and cat=="餐飲" else 0)+leisure_priority(p,fresh_avoid_ids)+(80 if pc=="戶外休閒" and outdoor_requested(req) else 0)-abs(a-anchor)/30+min(length,120)/12
+                    if p["id"] in prior:
+                        original=prior[p["id"]]
+                        q+=35*role_retained(row)+20*(row["start"]==original["start"] and row["end"]==original["end"])
+                        q-=min(30,abs(a-_minutes(original["start"]))/15)
                     options.append((row,a,b,q,price or 0))
         slot_options.append(options)
     # A suffix feasibility bound reserves time, meal budget and distinct meal venues for later meals.
@@ -293,7 +307,9 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=Non
                 leisure_spent=sum(r["estimated_cost_per_person"] or 0 for r in chosen if evidence[r["place_id"]].get("category")!="餐飲")
                 if not total_fits(evidence[pid],req,leisure_spent):continue
                 repeat=80 if cat=="餐飲" and any(evidence[r["place_id"]].get("category")=="餐飲" and brand_key(evidence[r["place_id"]])==brand_key(evidence[pid]) for r in chosen) else 0
-                nxt.append((chosen+[row],meal+(price if cat=="餐飲" else 0),score+q-repeat,max(gap,a-last)))
+                pair=(chosen[-1]["place_id"],pid) if chosen else None
+                continuity=(45 if pair and known_pair(*pair) else 0)+(25 if pair in prior_pairs else 0)
+                nxt.append((chosen+[row],meal+(price if cat=="餐飲" else 0),score+q-repeat+continuity,max(gap,a-last)))
         def beam_rank(v):
             chosen,meal,score,gap=v
             meals=tuple(sorted(r["place_id"] for r in chosen if evidence[r["place_id"]].get("category")=="餐飲"))
@@ -318,7 +334,8 @@ def build(req,evidence,weather,verified,previous,fresh_avoid_ids=(),_targets=Non
         if not states:break
     def rank(v):
         miss,gaps=coverage(req,v["itinerary"],evidence)
-        return (-sum(x in {t[0] for t in targets if t[1]=="餐飲"} for x in miss),-len(miss),-len(gaps),-sum(_minutes(b)-_minutes(a) for a,b in gaps),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),sum(evidence[r["place_id"]].get("category")=="戶外休閒" for r in v["itinerary"]) if outdoor_requested(req) else 0,sum(leisure_priority(evidence[r["place_id"]],fresh_avoid_ids) for r in v["itinerary"]),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),len({brand_key(evidence[r["place_id"]]) for r in v["itinerary"] if evidence[r["place_id"]].get("category")=="餐飲"}),len(v["itinerary"]))
+        ids=[r["place_id"] for r in v["itinerary"]]; pairs=list(zip(ids,ids[1:]))
+        return (-sum(x in {t[0] for t in targets if t[1]=="餐飲"} for x in miss),-len(miss),-len(gaps),-sum(_minutes(b)-_minutes(a) for a,b in gaps),bool(v.get("parking")),sum(r["place_id"] in prior for r in v["itinerary"]),sum(role_retained(r) for r in v["itinerary"]),sum(known_pair(a,b) for a,b in pairs),sum(pair in prior_pairs for pair in pairs),sum(r["place_id"] in prior and (r["start"],r["end"])==(prior[r["place_id"]]["start"],prior[r["place_id"]]["end"]) for r in v["itinerary"]),sum(evidence[r["place_id"]].get("district")==req["district"] for r in v["itinerary"]),sum(evidence[r["place_id"]].get("category")=="戶外休閒" for r in v["itinerary"]) if outdoor_requested(req) else 0,sum(leisure_priority(evidence[r["place_id"]],fresh_avoid_ids) for r in v["itinerary"]),sum(r["estimated_cost_per_person"] is not None for r in v["itinerary"]),len({brand_key(evidence[r["place_id"]]) for r in v["itinerary"] if evidence[r["place_id"]].get("category")=="餐飲"}),len(v["itinerary"]))
     best=verified
     for rows,_,_,_ in states[:160]:
         park=verified.get("parking")

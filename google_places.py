@@ -108,11 +108,17 @@ def normalize(p,req,scope,category,now=None):
         if not(any("restaurant" in t for t in types) or types.intersection({"cafe","meal_takeaway","diner","food_court"})):return None
         cat="餐飲";indoor=True
     else:
-        if primary=="market" and not re.search(r"地下街|商場|購物中心|百貨|室內",name):cat="戶外休閒";indoor=False
-        elif types.intersection(INDOOR):cat="室內休閒";indoor=True
+        # Historical landmarks/monuments alone do not prove an indoor venue.
+        # Strong outdoor names (e.g. gates) override broad landmark/cultural types;
+        # explicit indoor primary types still cover indoor malls called 廣場.
+        outdoor_name=bool(re.search(r"牌樓|城門|自由廣場|戶外廣場|河濱步道|登山步道",name)) or bool(re.search(r"(?:公園|步道|廣場)$",name) and primary not in INDOOR and not re.search(r"購物|百貨|商場|室內|影城|時尚廣場",name))
+        if outdoor_name or primary in OUTDOOR or primary=="market" and not re.search(r"地下街|商場|購物中心|百貨|室內",name):cat="戶外休閒";indoor=False
+        elif primary in INDOOR:cat="室內休閒";indoor=True
         elif types.intersection(OUTDOOR):cat="戶外休閒";indoor=False
-        elif subtype_tags and "戶外公園景點" not in subtype_tags:cat="室內休閒";indoor=True
+        elif types.intersection(INDOOR):cat="室內休閒";indoor=True
+        elif any(t in subtype_tags for t in ("撞球","密室逃脫","保齡球","其他室內娛樂")):cat="室內休閒";indoor=True
         else:return None
+        if not indoor:subtype_tags=list(dict.fromkeys([t for t in subtype_tags if t!="其他室內娛樂"]+["戶外公園景點"]))
     from day_plan import indoor_required
     if not indoor and (district!=req["district"] or indoor_required(req)):return None
     try:windows,hours,regular=_hours(p,req["date"],now)

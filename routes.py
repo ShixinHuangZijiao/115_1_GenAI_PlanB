@@ -44,7 +44,7 @@ def transfer_buffer(req,a,b):
     known=req.get("_route_buffers",{}).get((a.get("id"),b.get("id")))
     return max(default,known) if known is not None else default
 
-def audit_routes(key,req,plan,evidence,rebuild,*,targeted=False,fetch=fetch_route):
+def audit_routes(key,req,plan,evidence,rebuild,*,targeted=False,fetch=fetch_route,alternatives=()):
     """Verify final legs; learn duration constraints and try rebuilding within a hard call cap.
     Unknown legs never count as verified. No direct API calls inside beam search.
     """
@@ -74,6 +74,27 @@ def audit_routes(key,req,plan,evidence,rebuild,*,targeted=False,fetch=fetch_rout
             elif row["status"]=="no_route":constraints[pair]=1441
             legs.append(leg)
         return legs
+    # On targeted replacement, try other already validated candidates if a route fails.
+    # All attempts share the same per-task request counter/cache, with unchanged legs reused.
+    if targeted:
+        attempts=0
+        options=iter(alternatives)
+        while True:
+            attempts+=1
+            legs=inspect(working.get("itinerary",[]))
+            if all(l["status"]=="ok" for l in legs):
+                return {**working,"targeted_replan_ok":True,"targeted_route_attempts":attempts},legs,calls,True
+            if unavailable or calls>=MAX_ROUTE_CALLS:break
+            next_plan=next(options,None)
+            if next_plan is None:break
+            working=next_plan
+        reason=f"已核對 {attempts} 家替代候選，未能找到前後路線與原時段皆成立的餐廳"
+        if unavailable:reason+="；路線服務不可用或額度不足"
+        elif calls>=MAX_ROUTE_CALLS:reason+="；本次路線查詢已達上限"
+        working={**working,"targeted_replan_ok":False,"targeted_route_attempts":attempts,
+                 "targeted_failure_reason":reason,"status":"partial" if working.get("itinerary") else "insufficient",
+                 "unknowns":list(working.get("unknowns",[]))+["替代餐廳路線未全部核對或不足，保留原行程。"]}
+        return working,legs,calls,False
     # First use the proposed route; on known incompatibility re-run the scheduler with learned constraints.
     for _ in range(3):
         legs=inspect(working.get("itinerary",[]))
@@ -91,9 +112,7 @@ def audit_routes(key,req,plan,evidence,rebuild,*,targeted=False,fetch=fetch_rout
         working={**working,"itinerary":working["itinerary"][:first+1],"status":"partial"}
         legs=legs[:first]
         working["unknowns"]=list(working.get("unknowns",[]))+["部分地點因真實路線耗時超出時段而移除，請調整交通方式或時段。"]
-    all_ok=all(l["status"]=="ok" for l in legs) and not found_bad
-    if targeted and not all_ok:
-        working={**working,"targeted_replan_ok":False,"targeted_failure_reason":"替代餐廳或原行程間的路線耗時不足／未能查證；保留原行程。"}
+    all_ok=bool(legs) and all(l["status"]=="ok" for l in legs) and not found_bad
     if not all_ok:
         working={**working,"status":"partial" if working.get("itinerary") else "insufficient","unknowns":list(working.get("unknowns",[]))+["路線耗時未全部核對或不足；此方案不可視為已完成。"]}
     return working,legs,calls,all_ok

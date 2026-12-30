@@ -38,6 +38,9 @@ class DesignUITest(unittest.TestCase):
         self.assertIn("保留",html)
         self.assertIn("新增",html)
         self.assertIn("預留 15 分鐘",move_gap(15,"步行"))
+        checked=move_gap(96,"步行",{"status":"ok","minutes":91})
+        self.assertIn("路線已核對",checked);self.assertIn("91 分鐘",checked)
+        self.assertNotIn("尚未安排",checked);self.assertNotIn("未估算",checked)
         req={"district":"<x>","date":"2026-12-29","start_time":"18:00","end_time":"21:00","people":2,"transport":"步行","plan_type":"餐飲"}
         self.assertIn("&lt;x&gt;",trip_header(req,1,"即時網路搜尋"))
     def test_responsive_and_reduce_motion(self):

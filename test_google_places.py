@@ -52,6 +52,17 @@ class GooglePlacesTests(unittest.TestCase):
         r=normalize(p,q,["文山區"],"餐飲")
         self.assertEqual(r["schedule_windows"],[["00:00","02:00","02:00"],["19:00","24:00","24:00"]])
         self.assertTrue(r["regular_hours_only"])
+    def test_outdoor_landmark_cannot_be_rain_backup(self):
+        raw=raw_place(name="自由廣場牌樓",typ="historical_landmark",types=["historical_landmark","monument","cultural_center"],lo=None,hi=None)
+        q=request(adaptive_search=True)
+        p=normalize(raw,q,["文山區"],"休閒")
+        self.assertEqual(p["category"],"戶外休閒")
+        self.assertFalse(p["indoor"]);self.assertIn("戶外公園景點",p["leisure_subtypes"])
+        self.assertIsNone(normalize(raw,q|{"event":"下雨","rain_active":True},["文山區"],"休閒"))
+        mall=raw_place(name="測試時尚廣場",typ="shopping_mall",types=["shopping_mall","point_of_interest"])
+        self.assertEqual(normalize(mall,q|{"event":"下雨"},["文山區"],"休閒")["category"],"室內休閒")
+        ambiguous=raw_place(name="測試紀念地標",typ="historical_landmark")
+        self.assertIsNone(normalize(ambiguous,q|{"event":"下雨"},["文山區"],"休閒"))
     def test_address_status_and_outdoor_guard(self):
         q=request(adaptive_search=True,allow_nearby=True)
         self.assertIsNone(normalize(raw_place(address="臺北市新店區虛構路1號"),q,["新店區"],"餐飲"))

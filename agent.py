@@ -431,7 +431,7 @@ def fixed_time_repair(req,evidence,weather,previous,verified):
     return verified,None
 
 
-def targeted_meal_repair(req,evidence,weather,previous,target_id,verified,target_avoid_brand=None):
+def targeted_meal_options(req,evidence,weather,previous,target_id,verified,target_avoid_brand=None):
     """Replace exactly one prior meal in its original interval, preserving all other freshly verified stops."""
     from meal_style import fits as cuisine_fits,meal_label
     old=next((x for x in (previous or {}).get("itinerary",[]) if x["place_id"]==target_id),None)
@@ -445,8 +445,11 @@ def targeted_meal_repair(req,evidence,weather,previous,target_id,verified,target
         parking=previous.get("parking")
         proposal={"status":"planned","itinerary":rows,"parking":parking,"changes":[{"old_id":target_id,"new_id":p["id"],"reason":"使用者指定替換單一餐點"}],"unknowns":[],"source_ids":[],"stop_reason":"targeted meal replacement"}
         checked=verify(proposal,req,evidence,weather,previous)
-        if len(checked["itinerary"])==len(rows) and (not parking or checked.get("parking")) and {(x["place_id"],x["start"],x["end"]) for x in checked["itinerary"]}=={(x["place_id"],x["start"],x["end"]) for x in rows}:return checked
-    return None
+        if len(checked["itinerary"])==len(rows) and (not parking or checked.get("parking")) and {(x["place_id"],x["start"],x["end"]) for x in checked["itinerary"]}=={(x["place_id"],x["start"],x["end"]) for x in rows}:yield checked
+
+
+def targeted_meal_repair(req,evidence,weather,previous,target_id,verified,target_avoid_brand=None):
+    return next(targeted_meal_options(req,evidence,weather,previous,target_id,verified,target_avoid_brand),None)
 
 
 def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5,web_model=None,previous_names=(),progress=None,google_places_key=None,fresh_avoid_ids=(),refresh_google_ids=(),target_meal_id=None,target_avoid_brand=None,prior_independent=(),prior_meal_ids=(),google_routes_key=None):
@@ -460,7 +463,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
     # Raw Google values remain local to this request and are never model context.
     model_req={}
     def done(plan):
-        route_legs=[];route_calls=0;route_verified=None
+        route_legs=[];route_calls=0;route_verified=None;target_options=iter(())
         if dataset=="live" and req and live is not None:
             from live_data import candidate_fits
             # Include time-valid independent leisure candidates beyond the tool display limit.
@@ -486,7 +489,8 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
             plan,repair=fixed_time_repair(req,evidence,weather,previous,plan)
             if repair:trace.append(repair)
         if target_meal_id and req and previous:
-            targeted=targeted_meal_repair(req,evidence,weather,previous,target_meal_id,plan,target_avoid_brand)
+            target_options=targeted_meal_options(req,evidence,weather,previous,target_meal_id,plan,target_avoid_brand)
+            targeted=next(target_options,None)
             if targeted is not None:plan=targeted;plan["targeted_replan_ok"]=True
             else:
                 plan["targeted_replan_ok"]=False
@@ -514,7 +518,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
                 checked=verify(proposal,q,evidence,weather,previous)
                 rebuilt,_=day_plan.build(q,evidence,weather,checked,previous,fresh_avoid_ids) if day_plan.slots(q) else repair_live_plan(checked,q,evidence,weather,previous,fresh_avoid_ids)
                 return rebuilt
-            plan,route_legs,route_calls,route_verified=audit_routes(google_routes_key,req,plan,evidence,rebuild_route,targeted=bool(target_meal_id))
+            plan,route_legs,route_calls,route_verified=audit_routes(google_routes_key,req,plan,evidence,rebuild_route,targeted=bool(target_meal_id),alternatives=target_options)
             trace.append({"name":"route_verification","status":"ok" if route_verified else "insufficient","arguments":{"mode":req["transport"]},"results":{"status":"ok" if route_verified else "insufficient","calls":route_calls,"verified_legs":sum(x["status"]=="ok" for x in route_legs),"leg_count":len(route_legs)}})
         if dataset=="live" and live_notes:
             plan["unknowns"]=list(dict.fromkeys(plan.get("unknowns",[])+live_notes))
@@ -522,7 +526,7 @@ def run_agent(client,model,request,*,dataset="real",previous=None,round_budget=5
         rows=plan.get("itinerary",[])
         cross=[evidence[x["place_id"]] for x in rows if x["place_id"] in evidence and req and evidence[x["place_id"]].get("district")!=req["district"]]
         if cross:
-            plan["unknowns"].append("鄰區備援："+ "、".join(dict.fromkeys(p["district"] for p in cross))+"；跨區交通時間未實測，請先開啟地圖核對。")
+            plan["unknowns"].append("鄰區備援："+ "、".join(dict.fromkeys(p["district"] for p in cross))+("；站間路線已核對，仍請留意實際交通狀況。" if route_verified is True else "；跨區交通時間尚未全部核對。"))
         required=[]
         if req:
             if req["plan_type"] in ("餐飲","餐飲與休閒") and not any(evidence.get(x["place_id"],{}).get("category")=="餐飲" for x in rows):required.append("餐飲")

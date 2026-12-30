@@ -56,6 +56,21 @@ class DayTests(unittest.TestCase):
         self.assertEqual(len(slots(r)),3)
         self.assertTrue(all(s[1]=="休閒" for s in slots(r)))
 
+    def test_time_adjustment_preserves_original_meal_roles_when_feasible(self):
+        from day_plan import build
+        from agent import empty
+        from test_live import SOURCES
+        from live_data import parse_results
+        meals,leisure=data()
+        q=params(event="時間調整",end_time="19:00",notes="")
+        rows,_=parse_results({"places":meals+leisure},SOURCES,q,"stamp")
+        ids=[r["id"] for r in rows]
+        ev={r["id"]:r for r in reversed(rows)}
+        prior={"itinerary":[item(ids[0],169,"12:00","13:00"),item(ids[2],0,"13:15","14:45"),item(ids[3],0,"15:00","16:30"),item(ids[1],169,"17:30","19:30")]}
+        q["_route_buffers"]={(ids[0],ids[2]):15,(ids[2],ids[3]):15,(ids[3],ids[1]):15}
+        planned,_=build(q,ev,None,empty("test"),prior)
+        self.assertEqual([r["place_id"] for r in planned["itinerary"]], [ids[0],ids[2],ids[3],ids[1]],planned)
+        self.assertLessEqual(planned["itinerary"][-1]["end"],"19:00")
     def test_tail_two_hours_is_not_complete(self):
         from day_plan import coverage
         meals,leisure=data()

@@ -27,6 +27,13 @@ class TestLive(unittest.TestCase):
         # Never perform a live network lookup in unit tests.
         self.official=patch("official_live.discover_official",return_value={"status":"not_applicable","places":[],"sources":{},"retrieved_at":"stamp"})
         self.official.start();self.addCleanup(self.official.stop)
+    def test_web_landmark_indoor_mislabel_is_corrected(self):
+        v=venue(name="自由廣場牌樓",category="室內休閒",indoor=True)
+        rows,_=parse_results({"places":[v]},SOURCES,request(adaptive_search=True),"stamp")
+        self.assertEqual(rows[0]["category"],"戶外休閒")
+        self.assertFalse(rows[0]["indoor"])
+        from live_data import candidate_fits
+        self.assertFalse(candidate_fits(rows[0],request(adaptive_search=True)|{"event":"下雨","rain_active":True}))
     def test_verified_status_not_model_opinion(self):
         rid=identity(venue()["name"],venue()["address"])
         model=final([item(rid,260)])

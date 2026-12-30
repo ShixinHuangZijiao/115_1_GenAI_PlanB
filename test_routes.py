@@ -31,6 +31,11 @@ class RouteTests(unittest.TestCase):
         f=Mock(return_value={"status":"ok","calls":1,"minutes":90,"distance_meters":6300})
         plan,legs,calls,ok=audit_routes("fake",self.q,self.plan,self.e,lambda q,p:p,fetch=f)
         self.assertFalse(ok);self.assertEqual(len(plan["itinerary"]),1);self.assertEqual(plan["status"],"partial")
+    def test_rebuild_to_single_stop_is_not_verified_route(self):
+        f=Mock(return_value={"status":"ok","calls":1,"minutes":90,"distance_meters":6300})
+        checked,legs,calls,ok=audit_routes("fake",self.q,self.plan,self.e,lambda q,p:{**p,"itinerary":p["itinerary"][:1]},fetch=f)
+        self.assertFalse(ok);self.assertEqual(len(checked["itinerary"]),1)
+        self.assertEqual(legs,[]);self.assertEqual(checked["status"],"partial")
     def test_unknown_fails_closed(self):
         f=Mock(return_value={"status":"unknown","calls":1,"http_status":403})
         plan,legs,calls,ok=audit_routes("fake",self.q,self.plan,self.e,lambda q,p:p,fetch=f)
@@ -41,6 +46,26 @@ class RouteTests(unittest.TestCase):
         rebuild=Mock()
         plan,legs,calls,ok=audit_routes("fake",self.q,self.plan,self.e,rebuild,targeted=True,fetch=f)
         self.assertFalse(ok);self.assertFalse(plan["targeted_replan_ok"]);rebuild.assert_not_called()
+    def test_targeted_first_candidate_fails_second_retains_all_other_stops(self):
+        original=self.plan|{"itinerary":[*self.plan["itinerary"],{"place_id":"c","start":"13:30","end":"15:00"}]}
+        self.e["replacement"]={"id":"replacement","district":"文山區","address":"測試路4號"}
+        alternative=original|{"itinerary":[original["itinerary"][0],{**original["itinerary"][1],"place_id":"replacement"},original["itinerary"][2]]}
+        def f(key,req,origin,dest,depart):
+            mins=90 if origin["id"]=="a" and dest["id"]=="b" else 5
+            return {"status":"ok","calls":1,"minutes":mins,"distance_meters":1000}
+        checked,legs,calls,ok=audit_routes("fake",self.q,original,self.e,Mock(),targeted=True,fetch=f,alternatives=[alternative])
+        self.assertTrue(ok);self.assertEqual(checked["targeted_route_attempts"],2)
+        self.assertEqual(checked["itinerary"],alternative["itinerary"]);self.assertEqual(calls,4)
+        self.assertTrue(all(x["status"]=="ok" for x in legs))
+    def test_targeted_alternatives_share_request_limit(self):
+        plans=[]
+        for i in range(12):
+            pid=f"candidate{i}";self.e[pid]={"id":pid,"district":"文山區","address":"測試路"}
+            plans.append(self.plan|{"itinerary":[self.plan["itinerary"][0],{**self.plan["itinerary"][1],"place_id":pid}]})
+        f=Mock(return_value={"status":"ok","calls":1,"minutes":90,"distance_meters":6300})
+        checked,legs,calls,ok=audit_routes("fake",self.q,plans[0],self.e,Mock(),targeted=True,fetch=f,alternatives=plans[1:])
+        self.assertFalse(ok);self.assertEqual(calls,MAX_ROUTE_CALLS);self.assertEqual(f.call_count,MAX_ROUTE_CALLS)
+        self.assertIn("已達上限",checked["targeted_failure_reason"])
     def test_transit_new_departure_needs_new_lookup(self):
         f=Mock(return_value={"status":"ok","calls":1,"minutes":40,"distance_meters":5000})
         def rebuild(q,old):

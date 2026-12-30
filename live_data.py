@@ -143,6 +143,8 @@ def parse_results(raw,sources,req,stamp,diag=None):
             if kind=="places":
                 cat=r.get("category")
                 if cat not in ("餐飲","室內休閒","戶外休閒"):count("分類不符");continue
+                if cat!="餐飲" and re.search(r"牌樓|城門|自由廣場|戶外廣場|河濱步道|登山步道",name):cat="戶外休閒"
+                if cat=="室內休閒" and r.get("indoor") is not True:count("室內屬性未核對");continue
                 price=amt(r.get("price")) if pu in sources and common["price_basis"] else None
                 if cat=="餐飲":price=meal_price(price,common["price_basis"])
                 from leisure import web_subtypes,browse_estimate,activity_fee
